@@ -1536,10 +1536,12 @@ export default function AgentsPage() {
         "Agent Name",
         "Proprietor",
         "Mobile",
-        "Bazar",
         "District",
         "Upazila",
         "Union",
+        "Bazar",
+        "Latitude",
+        "Longitude",
         "Broiler Sale",
         "Layer Sale",
         "Sonali Sale",
@@ -1559,10 +1561,12 @@ export default function AgentsPage() {
           agent.agent_name || "",
           agent.proprietor || "",
           agent.mobile || "",
-          agent.bazar || "",
           agent.district || "",
           agent.upazila || "",
           agent.union_name || "",
+          agent.bazar || "",
+          agent.latitude ?? "",
+          agent.longitude ?? "",
           Number(agent.broiler_sale || 0),
           Number(agent.layer_sale || 0),
           Number(agent.sonali_sale || 0),
@@ -1579,16 +1583,16 @@ export default function AgentsPage() {
         ]);
       });
 
-      for (let col = 1; col <= 19; col++) {
+      for (let col = 1; col <= 21; col++) {
         const cell = worksheet.getCell(1, col);
         cell.fill = {
           type: "pattern",
           pattern: "solid",
           fgColor: {
             argb:
-              col === 15
+              col === 17
                 ? "15803D"
-                : col >= 10 && col <= 14
+                : col >= 12 && col <= 16
                 ? "D97706"
                 : "1E3A8A",
           },
@@ -1622,13 +1626,13 @@ export default function AgentsPage() {
       });
 
       const widths = [
-        24, 14, 22, 20, 16, 20, 18, 18, 18, 15, 15, 15, 15, 15, 20, 20, 14,
-        26, 14,
+        24, 14, 22, 20, 16, 18, 18, 18, 20, 16, 16, 15, 15, 15, 15, 15, 20,
+        20, 14, 26, 14,
       ];
       widths.forEach((w, idx) => (worksheet.getColumn(idx + 1).width = w));
       worksheet.getRow(1).height = 30;
       worksheet.views = [{ state: "frozen", ySplit: 1 }];
-      worksheet.autoFilter = { from: "A1", to: "S1" };
+      worksheet.autoFilter = { from: "A1", to: "U1" };
 
       // Second sheet: one row per agent-company link.
       const linkSheet = workbook.addWorksheet("Agent Companies");

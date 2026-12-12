@@ -904,10 +904,12 @@ export default function SubAgentPage() {
       "Sub Agent Name",
       "Proprietor",
       "Mobile",
-      "Bazar",
       "District",
       "Upazila",
       "Union",
+      "Bazar",
+      "Latitude",
+      "Longitude",
       "Broiler Sale",
       "Layer Sale",
       "Sonali Sale",
@@ -925,10 +927,12 @@ export default function SubAgentPage() {
         sa.sub_agent_name || "",
         sa.proprietor || "",
         sa.mobile || "",
-        sa.bazar || "",
         sa.district || "",
         sa.upazila || "",
         sa.union_name || "",
+        sa.bazar || "",
+        sa.latitude ?? "",
+        sa.longitude ?? "",
         Number(sa.broiler_sale || 0),
         Number(sa.layer_sale || 0),
         Number(sa.sonali_sale || 0),
@@ -940,16 +944,16 @@ export default function SubAgentPage() {
       ]);
     });
 
-    for (let col = 1; col <= 17; col++) {
+    for (let col = 1; col <= 19; col++) {
       const cell = worksheet.getCell(1, col);
       cell.fill = {
         type: "pattern",
         pattern: "solid",
         fgColor: {
           argb:
-            col === 15
+            col === 17
               ? "15803D"
-              : col >= 10 && col <= 14
+              : col >= 12 && col <= 16
               ? "D97706"
               : "1E3A8A",
         },
@@ -983,7 +987,7 @@ export default function SubAgentPage() {
     });
 
     for (let row = 2; row <= worksheet.rowCount; row++) {
-      for (let col = 10; col <= 15; col++) {
+      for (let col = 12; col <= 17; col++) {
         worksheet.getCell(row, col).numFmt = "#,##0";
         worksheet.getCell(row, col).alignment = {
           horizontal: "center",
@@ -993,12 +997,13 @@ export default function SubAgentPage() {
     }
 
     const widths = [
-      24, 22, 22, 18, 16, 18, 16, 16, 16, 14, 14, 14, 14, 14, 18, 18, 14,
+      24, 22, 22, 18, 16, 16, 16, 16, 18, 16, 16, 14, 14, 14, 14, 14, 18, 18,
+      14,
     ];
     widths.forEach((w, idx) => (worksheet.getColumn(idx + 1).width = w));
     worksheet.getRow(1).height = 30;
     worksheet.views = [{ state: "frozen", ySplit: 1 }];
-    worksheet.autoFilter = { from: "A1", to: "Q1" };
+    worksheet.autoFilter = { from: "A1", to: "S1" };
     worksheet.pageSetup.orientation = "landscape";
     worksheet.pageSetup.fitToPage = true;
     worksheet.pageSetup.fitToWidth = 1;

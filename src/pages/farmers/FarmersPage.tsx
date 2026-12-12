@@ -2182,10 +2182,12 @@ export default function FarmersPage() {
         "Farmer",
         "Shed",
         "Mobile",
-        "Village",
-        "Union",
-        "Upazila",
         "District",
+        "Upazila",
+        "Union",
+        "Village",
+        "Latitude",
+        "Longitude",
         "Farm Category",
       ];
       generalHeaders.forEach((h, idx) => {
@@ -2194,20 +2196,20 @@ export default function FarmersPage() {
         worksheet.getCell(1, col).value = h;
       });
 
-      worksheet.mergeCells("L1:Q1");
-      worksheet.getCell("L1").value = "POULTRY";
+      worksheet.mergeCells("N1:S1");
+      worksheet.getCell("N1").value = "POULTRY";
       ["Broiler", "Layer", "Sonali", "Duck", "Quail", "Deshi Chicken"].forEach(
-        (v, i) => (worksheet.getCell(2, 12 + i).value = v)
+        (v, i) => (worksheet.getCell(2, 14 + i).value = v)
       );
 
-      worksheet.mergeCells("R1:T1");
-      worksheet.getCell("R1").value = "CATTLE";
+      worksheet.mergeCells("T1:V1");
+      worksheet.getCell("T1").value = "CATTLE";
       ["Dairy Cow", "Bull", "Calf / Heifer"].forEach(
-        (v, i) => (worksheet.getCell(2, 18 + i).value = v)
+        (v, i) => (worksheet.getCell(2, 20 + i).value = v)
       );
 
-      worksheet.mergeCells("U1:AE1");
-      worksheet.getCell("U1").value = "FISH";
+      worksheet.mergeCells("W1:AG1");
+      worksheet.getCell("W1").value = "FISH";
       [
         "Pangus",
         "Tilapia",
@@ -2220,15 +2222,15 @@ export default function FarmersPage() {
         "Golda",
         "Bagda",
         "Tengra",
-      ].forEach((v, i) => (worksheet.getCell(2, 21 + i).value = v));
+      ].forEach((v, i) => (worksheet.getCell(2, 23 + i).value = v));
 
-      worksheet.mergeCells("AF1:AF2");
-      worksheet.getCell("AF1").value = "Feed Type";
-      worksheet.mergeCells("AG1:AG2");
-      worksheet.getCell("AG1").value = "Status";
+      worksheet.mergeCells("AH1:AH2");
+      worksheet.getCell("AH1").value = "Feed Type";
+      worksheet.mergeCells("AI1:AI2");
+      worksheet.getCell("AI1").value = "Status";
 
-      for (let col = 1; col <= 33; col++) {
-        if (col <= 11 || col >= 32) {
+      for (let col = 1; col <= 35; col++) {
+        if (col <= 13 || col >= 34) {
           const c = worksheet.getCell(1, col);
           c.fill = {
             type: "pattern",
@@ -2276,12 +2278,12 @@ export default function FarmersPage() {
         }
       };
 
-      styleGroup("L1", "D97706", 12, 17, "FEF3C7", "92400E");
-      styleGroup("R1", "15803D", 18, 20, "DCFCE7", "166534");
-      styleGroup("U1", "0284C7", 21, 31, "E0F2FE", "075985");
+      styleGroup("N1", "D97706", 14, 19, "FEF3C7", "92400E");
+      styleGroup("T1", "15803D", 20, 22, "DCFCE7", "166534");
+      styleGroup("W1", "0284C7", 23, 33, "E0F2FE", "075985");
 
       for (let r = 1; r <= 2; r++) {
-        for (let c = 1; c <= 33; c++) {
+        for (let c = 1; c <= 35; c++) {
           worksheet.getCell(r, c).border = {
             top: { style: "thin", color: { argb: "CBD5E1" } },
             left: { style: "thin", color: { argb: "CBD5E1" } },
@@ -2309,10 +2311,12 @@ export default function FarmersPage() {
           f.farmer_name || "",
           getShedDisplayName(f, shed, sIdx, totalSheds),
           f.mobile || "",
-          f.village || "",
-          f.union_name || "",
-          f.upazila || "",
           f.district || "",
+          f.upazila || "",
+          f.union_name || "",
+          f.village || "",
+          shed.latitude ?? "",
+          shed.longitude ?? "",
           shed.farm_category || "",
           ...POULTRY_FIELDS.map((k) => Number(shed[k] || 0)),
           ...CATTLE_FIELDS.map((k) => Number(shed[k] || 0)),
@@ -2340,11 +2344,11 @@ export default function FarmersPage() {
       worksheet.getRow(1).height = 26;
       worksheet.getRow(2).height = 30;
       const widths = [
-        22, 20, 20, 22, 20, 15, 18, 18, 18, 18, 18, 12, 12, 12, 12, 12, 16, 14, 12,
-        16, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 18, 12,
+        22, 20, 20, 22, 20, 15, 18, 18, 18, 18, 16, 16, 18, 12, 12, 12, 12, 12,
+        16, 14, 12, 16, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 18, 12,
       ];
       widths.forEach((w, i) => (worksheet.getColumn(i + 1).width = w));
-      worksheet.autoFilter = { from: "A2", to: "AG2" };
+      worksheet.autoFilter = { from: "A2", to: "AI2" };
 
       await saveWorkbook(
         workbook,
@@ -2379,10 +2383,12 @@ export default function FarmersPage() {
         "Farmer",
         "Shed",
         "Mobile",
-        "Village",
-        "Union",
-        "Upazila",
         "District",
+        "Upazila",
+        "Union",
+        "Village",
+        "Latitude",
+        "Longitude",
         "Farm Category",
         "Broiler",
         "Layer",
@@ -2391,8 +2397,6 @@ export default function FarmersPage() {
         "Quail",
         "Deshi Chicken",
         "Feed Type",
-        "Latitude",
-        "Longitude",
         "Status",
         "Remarks",
       ]);
@@ -2405,15 +2409,15 @@ export default function FarmersPage() {
           f.farmer_name || "",
           getShedDisplayName(f, shed, sIdx, totalSheds),
           f.mobile || "",
-          f.village || "",
-          f.union_name || "",
-          f.upazila || "",
           f.district || "",
+          f.upazila || "",
+          f.union_name || "",
+          f.village || "",
+          shed.latitude ?? "",
+          shed.longitude ?? "",
           shed.farm_category || "",
           ...POULTRY_FIELDS.map((k) => Number(shed[k] || 0)),
           shed.feed_type || "",
-          shed.latitude ?? "",
-          shed.longitude ?? "",
           getShedVisitStatus(
             f,
             shed,
@@ -2429,8 +2433,8 @@ export default function FarmersPage() {
         worksheet,
         "D97706",
         [
-          25, 22, 20, 25, 20, 16, 20, 20, 18, 18, 16, 12, 12, 12, 12, 12, 18, 18,
-          14, 14, 12, 30,
+          25, 22, 20, 25, 20, 16, 18, 18, 20, 20, 14, 14, 16, 12, 12, 12, 12, 12,
+          18, 18, 12, 30,
         ]
       );
       await saveWorkbook(
@@ -2466,18 +2470,18 @@ export default function FarmersPage() {
         "Farmer",
         "Shed",
         "Mobile",
-        "Village",
-        "Union",
-        "Upazila",
         "District",
+        "Upazila",
+        "Union",
+        "Village",
+        "Latitude",
+        "Longitude",
         "Farm Category",
         "Dairy Cow",
         "Bull",
         "Calf / Heifer",
         "Total Cattle",
         "Feed Type",
-        "Latitude",
-        "Longitude",
         "Status",
         "Remarks",
       ]);
@@ -2493,18 +2497,18 @@ export default function FarmersPage() {
           f.farmer_name || "",
           getShedDisplayName(f, shed, sIdx, totalSheds),
           f.mobile || "",
-          f.village || "",
-          f.union_name || "",
-          f.upazila || "",
           f.district || "",
+          f.upazila || "",
+          f.union_name || "",
+          f.village || "",
+          shed.latitude ?? "",
+          shed.longitude ?? "",
           shed.farm_category || "",
           dc,
           bl,
           ch,
           dc + bl + ch,
           shed.feed_type || "",
-          shed.latitude ?? "",
-          shed.longitude ?? "",
           getShedVisitStatus(
             f,
             shed,
@@ -2520,7 +2524,7 @@ export default function FarmersPage() {
         worksheet,
         "15803D",
         [
-          25, 22, 20, 25, 20, 16, 20, 20, 18, 18, 16, 15, 12, 18, 18, 18, 14, 14,
+          25, 22, 20, 25, 20, 16, 18, 18, 20, 20, 14, 14, 16, 15, 12, 18, 18, 18,
           12, 30,
         ]
       );
@@ -2557,10 +2561,12 @@ export default function FarmersPage() {
         "Farmer",
         "Shed",
         "Mobile",
-        "Village",
-        "Union",
-        "Upazila",
         "District",
+        "Upazila",
+        "Union",
+        "Village",
+        "Latitude",
+        "Longitude",
         "Farm Category",
         "Pangus",
         "Tilapia",
@@ -2575,8 +2581,6 @@ export default function FarmersPage() {
         "Tengra",
         "Total Fish",
         "Feed Type",
-        "Latitude",
-        "Longitude",
         "Status",
         "Remarks",
       ]);
@@ -2591,16 +2595,16 @@ export default function FarmersPage() {
           f.farmer_name || "",
           getShedDisplayName(f, shed, sIdx, totalSheds),
           f.mobile || "",
-          f.village || "",
-          f.union_name || "",
-          f.upazila || "",
           f.district || "",
+          f.upazila || "",
+          f.union_name || "",
+          f.village || "",
+          shed.latitude ?? "",
+          shed.longitude ?? "",
           shed.farm_category || "",
           ...vals,
           total,
           shed.feed_type || "",
-          shed.latitude ?? "",
-          shed.longitude ?? "",
           getShedVisitStatus(
             f,
             shed,
@@ -2616,8 +2620,8 @@ export default function FarmersPage() {
         worksheet,
         "0284C7",
         [
-          25, 22, 20, 25, 20, 16, 20, 20, 18, 18, 16, 12, 12, 12, 12, 12, 12, 12,
-          12, 12, 12, 12, 15, 18, 14, 14, 12, 30,
+          25, 22, 20, 25, 20, 16, 18, 18, 20, 20, 14, 14, 16, 12, 12, 12, 12, 12,
+          12, 12, 12, 12, 12, 12, 15, 18, 12, 30,
         ]
       );
       await saveWorkbook(

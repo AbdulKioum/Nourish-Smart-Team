@@ -71,6 +71,13 @@ export default function AreaPage() {
   );
 
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
+  // Cache gate: state is seeded from the module cache, so nothing
+  // renders until the cache is verified to belong to the signed-in
+  // user (or a fresh load replaces it). Without this, a logout/login
+  // in the same tab would show the previous user's page.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
 
   // Filters are NOT cached — they start at "all" on every mount.
   const [activeTab, setActiveTab] = useState<TabKey>("district");
@@ -325,8 +332,9 @@ export default function AreaPage() {
     (async () => {
       try {
         const {
-          data: { user },
-        } = await supabase.auth.getUser();
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
         if (cancelled) return;
         if (
           cachedPageState?.initialized &&
@@ -348,7 +356,10 @@ export default function AreaPage() {
         // Load failure leaves the empty state; the user can retry by
         // leaving and returning to the page.
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setCacheVerified(true);
+        }
       }
     })();
     return () => {
@@ -518,6 +529,10 @@ export default function AreaPage() {
         </table>
       </div>
     );
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (

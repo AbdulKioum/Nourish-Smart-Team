@@ -1,0 +1,948 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "../../lib/supabase";
+import { useAuth } from "../../context/AuthContext";
+import SearchableSelect from "../../components/common/SearchableSelect";
+import { isManagerOrAdmin } from "../../utils/accessControl";
+import { FaCapsules, FaSearch } from "react-icons/fa";
+
+// Medicine Info — Medex-style medicine database for Smart Team.
+// Search by trade name / generic name / company, open a detail view
+// (summary card + ingredients / indications / dose sections), jump to
+// alternate brands (same generic) or the company's full list, and
+// prescribe straight from the detail view. Medicine add/edit/delete
+// is manager / super admin only; officers search, view and prescribe.
+// Everything on this page is English (ingredients, indications and
+// the _en dose fields). The _bn dose fields exist only so the
+// prescription dose line can be printed in Bangla for the farmer;
+// they are edited here but never shown on this page.
+
+// In-memory page cache (same pattern as AreaPage): returning to this
+// page shows the last loaded medicines instantly. Access inputs are
+// cached too (userId) and the cache gate below verifies the cache
+// belongs to the signed-in user before anything renders, so a
+// logout/login in the same tab never shows the previous user's page.
+let cachedPageState: {
+  initialized: boolean;
+  userId: string;
+  medicines: any[];
+} | null = null;
+
+const CATEGORY_FILTERS = ["All", "Poultry", "Cattle", "Fish", "Vaccine"];
+
+type MedicineForm = {
+  company: string;
+  trade_name: string;
+  generic_name: string;
+  form: string;
+  type: string;
+  categories: string[];
+  ingredients: string;
+  indications: string;
+  dose_poultry_en: string;
+  dose_poultry_bn: string;
+  dose_cattle_en: string;
+  dose_cattle_bn: string;
+  dose_fish_en: string;
+  dose_fish_bn: string;
+  pack_sizes: string;
+};
+
+const EMPTY_FORM: MedicineForm = {
+  company: "",
+  trade_name: "",
+  generic_name: "",
+  form: "",
+  type: "medicine",
+  categories: [],
+  ingredients: "",
+  indications: "",
+  dose_poultry_en: "",
+  dose_poultry_bn: "",
+  dose_cattle_en: "",
+  dose_cattle_bn: "",
+  dose_fish_en: "",
+  dose_fish_bn: "",
+  pack_sizes: "",
+};
+
+function medicineMatches(m: any, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  return [m.trade_name, m.generic_name, m.company, m.form]
+    .filter(Boolean)
+    .some((v: any) => String(v).toLowerCase().includes(needle));
+}
+
+export default function MedicineInfoPage() {
+  const { role } = useAuth();
+  const navigate = useNavigate();
+  const canManage = isManagerOrAdmin(role);
+
+  const [currentUserId, setCurrentUserId] = useState(
+    cachedPageState?.userId || ""
+  );
+  const [medicines, setMedicines] = useState<any[]>(
+    cachedPageState?.medicines || []
+  );
+  const [loading, setLoading] = useState(!cachedPageState?.initialized);
+  // Cache gate: state is seeded from the module cache, so nothing
+  // renders until the cache is verified to belong to the signed-in
+  // user (or a fresh load replaces it).
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
+  const [loadError, setLoadError] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [companyFilter, setCompanyFilter] = useState("");
+
+  const [detailId, setDetailId] = useState<any>(null);
+  const [showAlternate, setShowAlternate] = useState(false);
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<any>(null);
+  const [form, setForm] = useState<MedicineForm>(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+
+  // ---------- Derived lists ----------
+  const companies: string[] = Array.from(
+    new Set<string>(
+      medicines.map((m: any) => String(m.company || "")).filter(Boolean)
+    )
+  ).sort((a: string, b: string) => a.localeCompare(b));
+
+  const filtered = medicines.filter((m: any) => {
+    if (!medicineMatches(m, search)) return false;
+    if (companyFilter && m.company !== companyFilter) return false;
+    if (categoryFilter === "Vaccine") return m.type === "vaccine";
+    if (categoryFilter !== "All") {
+      return (m.categories || []).includes(categoryFilter);
+    }
+    return true;
+  });
+
+  const suggestions =
+    search.trim() === ""
+      ? []
+      : medicines
+          .filter((m: any) => medicineMatches(m, search))
+          .slice(0, 12);
+
+  const detail =
+    detailId != null
+      ? medicines.find((m: any) => String(m.id) === String(detailId)) || null
+      : null;
+
+  const alternateBrands =
+    detail && detail.generic_name
+      ? medicines.filter(
+          (m: any) =>
+            String(m.id) !== String(detail.id) &&
+            String(m.generic_name || "").trim().toLowerCase() ===
+              String(detail.generic_name).trim().toLowerCase()
+        )
+      : [];
+
+  function updateMedicines(list: any[]) {
+    setMedicines(list);
+    if (cachedPageState) cachedPageState.medicines = list;
+  }
+
+  async function loadData() {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const uId = user?.id || "";
+    setCurrentUserId(uId);
+
+    const { data, error } = await supabase
+      .from("medicines")
+      .select("*")
+      .order("trade_name");
+    if (error) {
+      setLoadError(
+        error.message ||
+          "Failed to load medicines. Please run prescription-migration.sql in Supabase first."
+      );
+      setMedicines([]);
+      cachedPageState = { initialized: true, userId: uId, medicines: [] };
+      return;
+    }
+    const list = data || [];
+    setLoadError("");
+    setMedicines(list);
+    cachedPageState = { initialized: true, userId: uId, medicines: list };
+  }
+
+  // Mount: validate the session user against the cache — if the user
+  // changed (account switched in the same tab), drop the cache and
+  // load fresh. getSession is local, so the same user is not delayed.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (cancelled) return;
+        if (
+          cachedPageState?.initialized &&
+          user &&
+          cachedPageState.userId === user.id
+        ) {
+          setLoading(false);
+          return;
+        }
+        cachedPageState = null;
+        setMedicines([]);
+        await loadData();
+      } catch {
+        // Load failure leaves the empty state; leaving and returning
+        // to the page retries.
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          setCacheVerified(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function openDetail(m: any) {
+    setDetailId(m.id);
+    setShowAlternate(false);
+    setShowSuggestions(false);
+  }
+
+  function openCompanyList(company: string) {
+    setCompanyFilter(company);
+    setCategoryFilter("All");
+    setSearch("");
+    setDetailId(null);
+  }
+
+  function openAddForm() {
+    if (!canManage) return;
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setShowForm(true);
+  }
+
+  function openEditForm(m: any) {
+    if (!canManage) return;
+    setEditingId(m.id);
+    setForm({
+      company: m.company || "",
+      trade_name: m.trade_name || "",
+      generic_name: m.generic_name || "",
+      form: m.form || "",
+      type: m.type || "medicine",
+      categories: Array.isArray(m.categories) ? [...m.categories] : [],
+      ingredients: m.ingredients || "",
+      indications: m.indications || "",
+      dose_poultry_en: m.dose_poultry_en || "",
+      dose_poultry_bn: m.dose_poultry_bn || "",
+      dose_cattle_en: m.dose_cattle_en || "",
+      dose_cattle_bn: m.dose_cattle_bn || "",
+      dose_fish_en: m.dose_fish_en || "",
+      dose_fish_bn: m.dose_fish_bn || "",
+      pack_sizes: m.pack_sizes || "",
+    });
+    setShowForm(true);
+  }
+
+  function toggleFormCategory(cat: string) {
+    setForm((prev) => ({
+      ...prev,
+      categories: prev.categories.includes(cat)
+        ? prev.categories.filter((c) => c !== cat)
+        : [...prev.categories, cat],
+    }));
+  }
+
+  async function handleSaveMedicine() {
+    if (saving) return;
+    if (!canManage) {
+      alert("Only managers and super admins can add or edit a medicine.");
+      return;
+    }
+    if (!form.company.trim()) {
+      alert("Company is required.");
+      return;
+    }
+    if (!form.trade_name.trim()) {
+      alert("Trade name is required.");
+      return;
+    }
+    const payload: any = {
+      company: form.company.trim(),
+      trade_name: form.trade_name.trim(),
+      generic_name: form.generic_name.trim() || null,
+      form: form.form.trim() || null,
+      type: form.type === "vaccine" ? "vaccine" : "medicine",
+      categories: form.categories,
+      ingredients: form.ingredients.trim() || null,
+      indications: form.indications.trim() || null,
+      dose_poultry_en: form.dose_poultry_en.trim() || null,
+      dose_poultry_bn: form.dose_poultry_bn.trim() || null,
+      dose_cattle_en: form.dose_cattle_en.trim() || null,
+      dose_cattle_bn: form.dose_cattle_bn.trim() || null,
+      dose_fish_en: form.dose_fish_en.trim() || null,
+      dose_fish_bn: form.dose_fish_bn.trim() || null,
+      pack_sizes: form.pack_sizes.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    setSaving(true);
+    try {
+      if (editingId != null) {
+        const { data, error } = await supabase
+          .from("medicines")
+          .update(payload)
+          .eq("id", editingId)
+          .select()
+          .single();
+        if (error) throw error;
+        updateMedicines(
+          medicines
+            .map((m: any) =>
+              String(m.id) === String(editingId) ? data : m
+            )
+            .sort((a: any, b: any) =>
+              String(a.trade_name || "").localeCompare(
+                String(b.trade_name || "")
+              )
+            )
+        );
+      } else {
+        const { data, error } = await supabase
+          .from("medicines")
+          .insert([{ ...payload, created_by: currentUserId || null }])
+          .select()
+          .single();
+        if (error) throw error;
+        updateMedicines(
+          [...medicines, data].sort((a: any, b: any) =>
+            String(a.trade_name || "").localeCompare(
+              String(b.trade_name || "")
+            )
+          )
+        );
+      }
+      setShowForm(false);
+    } catch (err: any) {
+      alert(err?.message || "Failed to save medicine.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteMedicine(m: any) {
+    if (!canManage) {
+      alert("Only managers and super admins can delete a medicine.");
+      return;
+    }
+    if (!window.confirm(`Delete medicine "${m.trade_name}"?`)) return;
+    const { error } = await supabase
+      .from("medicines")
+      .delete()
+      .eq("id", m.id);
+    if (error) {
+      alert(error.message || "Failed to delete medicine.");
+      return;
+    }
+    updateMedicines(
+      medicines.filter((x: any) => String(x.id) !== String(m.id))
+    );
+    if (String(detailId) === String(m.id)) setDetailId(null);
+  }
+
+  function categoryBadges(m: any) {
+    const badges: string[] = [...(m.categories || [])];
+    if (m.type === "vaccine" && !badges.includes("Vaccine"))
+      badges.push("Vaccine");
+    return badges;
+  }
+
+  function detailSection(title: string, body: any) {
+    if (!body || String(body).trim() === "") return null;
+    return (
+      <div>
+        <div className="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded">
+          {title}
+        </div>
+        <p className="text-xs text-slate-700 whitespace-pre-wrap px-1 py-1.5 leading-relaxed">
+          {body}
+        </p>
+      </div>
+    );
+  }
+
+  const inputClass =
+    "w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500";
+  const labelClass = "block text-xs font-bold text-slate-600 mb-1";
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
+  }
+
+  return (
+    <div className="p-3 sm:p-5 max-w-7xl mx-auto space-y-3">
+      <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-sm sm:text-base font-bold text-slate-800">
+            Medicine Info
+          </h1>
+          <p className="text-xs text-slate-500">
+            Search a medicine by trade name, generic name or company.
+          </p>
+        </div>
+        {canManage && (
+          <button
+            onClick={openAddForm}
+            className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition"
+          >
+            + Add Medicine
+          </button>
+        )}
+      </div>
+
+      {/* Search + filters */}
+      <div className="bg-white border border-slate-300 rounded-xl shadow-sm p-2.5 space-y-2.5">
+        <div className="relative">
+          <FaSearch
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+            size={13}
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setShowSuggestions(true);
+            }}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() =>
+              window.setTimeout(() => setShowSuggestions(false), 150)
+            }
+            placeholder="Search by trade name, generic name or company"
+            className="w-full rounded-lg border border-slate-300 pl-8 pr-2.5 py-2 text-xs outline-none focus:border-emerald-500"
+          />
+          {showSuggestions && suggestions.length > 0 && (
+            <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-72 overflow-y-auto">
+              {suggestions.map((m: any) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => openDetail(m)}
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                >
+                  <span className="block text-xs font-bold text-emerald-700">
+                    {m.trade_name}
+                    {m.form ? (
+                      <span className="font-semibold text-slate-500">
+                        {" "}
+                        ({m.form})
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    {[m.generic_name, m.company]
+                      .filter(Boolean)
+                      .join(" • ")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {CATEGORY_FILTERS.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+                categoryFilter === cat
+                  ? "bg-emerald-600 border-emerald-600 text-white"
+                  : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+          <div className="w-full sm:w-56 sm:ml-auto">
+            <SearchableSelect
+              value={companyFilter}
+              onChange={(v: string) => setCompanyFilter(v)}
+              placeholder="All Companies"
+              options={companies.map((c: string) => ({
+                value: c,
+                label: c,
+              }))}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Results */}
+      <div className="bg-white border border-slate-300 rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-slate-100 border-b border-slate-300 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800">
+          Medicines ({filtered.length})
+        </div>
+        {loading ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            Loading...
+          </div>
+        ) : loadError ? (
+          <div className="p-6 text-center text-xs text-red-600">
+            {loadError}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            No medicines found.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5">
+            {filtered.map((m: any) => (
+              <div
+                key={m.id}
+                onClick={() => openDetail(m)}
+                className="border border-slate-300 rounded-lg px-2.5 py-2 cursor-pointer hover:bg-emerald-50 hover:border-emerald-400 transition"
+              >
+                <div className="flex items-start gap-2">
+                  <FaCapsules
+                    className="text-emerald-600 shrink-0 mt-0.5"
+                    size={15}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-800">
+                      {m.trade_name}
+                      {m.form ? (
+                        <span className="font-semibold text-slate-500">
+                          {" "}
+                          ({m.form})
+                        </span>
+                      ) : null}
+                    </div>
+                    {m.generic_name && (
+                      <div className="text-[11px] text-slate-600 italic">
+                        {m.generic_name}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-slate-500">
+                      {m.company}
+                      {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {categoryBadges(m).map((b: string) => (
+                        <span
+                          key={b}
+                          className="px-1.5 py-0 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold"
+                        >
+                          {b}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {canManage && (
+                    <div className="flex flex-col gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditForm(m);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteMedicine(m);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Detail modal */}
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-slate-100 sticky top-0">
+              <h2 className="text-sm font-bold text-slate-800">
+                {detail.trade_name}
+                {detail.form ? ` (${detail.form})` : ""}
+              </h2>
+              <button
+                onClick={() => setDetailId(null)}
+                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              {/* Summary card */}
+              <div className="border border-slate-300 rounded-lg px-3 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                <div>
+                  <span className="font-bold text-slate-500">
+                    Generic Name:{" "}
+                  </span>
+                  <span className="text-slate-800">
+                    {detail.generic_name || "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-500">Form: </span>
+                  <span className="text-slate-800">{detail.form || "-"}</span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-500">Company: </span>
+                  <button
+                    type="button"
+                    onClick={() => openCompanyList(detail.company)}
+                    className="text-emerald-700 font-semibold hover:underline"
+                  >
+                    {detail.company}
+                  </button>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-500">
+                    Pack Size:{" "}
+                  </span>
+                  <span className="text-slate-800">
+                    {detail.pack_sizes || "-"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1 sm:col-span-2">
+                  {categoryBadges(detail).map((b: string) => (
+                    <span
+                      key={b}
+                      className="px-1.5 py-0 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold"
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/prescriptions?medicine=${detail.id}`)
+                  }
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition"
+                >
+                  Prescribe
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAlternate((v) => !v)}
+                  className="border border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  Alternate Brands ({alternateBrands.length})
+                </button>
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEditForm(detail)}
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMedicine(detail)}
+                      className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {showAlternate && (
+                <div className="border border-slate-300 rounded-lg overflow-hidden">
+                  <div className="bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-800">
+                    Alternate Brands — {detail.generic_name || ""}
+                  </div>
+                  {alternateBrands.length === 0 ? (
+                    <div className="px-2.5 py-2 text-xs text-slate-500">
+                      No alternate brand found for this generic.
+                    </div>
+                  ) : (
+                    alternateBrands.map((m: any) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => openDetail(m)}
+                        className="w-full text-left px-2.5 py-1.5 border-t border-slate-200 hover:bg-emerald-50"
+                      >
+                        <span className="block text-xs font-bold text-emerald-700">
+                          {m.trade_name}
+                          {m.form ? ` (${m.form})` : ""}
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          {m.company}
+                          {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {detailSection("Ingredients", detail.ingredients)}
+              {detailSection("Indications", detail.indications)}
+              {detailSection("Poultry Dose", detail.dose_poultry_en)}
+              {detailSection("Cattle Dose", detail.dose_cattle_en)}
+              {detailSection("Fish Dose", detail.dose_fish_en)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit modal (manager / super admin only) */}
+      {showForm && canManage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-slate-100 sticky top-0">
+              <h2 className="text-sm font-bold text-slate-800">
+                {editingId != null ? "Edit Medicine" : "Add Medicine"}
+              </h2>
+              <button
+                onClick={() => setShowForm(false)}
+                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={labelClass}>Company *</label>
+                  <input
+                    type="text"
+                    value={form.company}
+                    onChange={(e) =>
+                      setForm({ ...form, company: e.target.value })
+                    }
+                    placeholder="Company name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Trade Name *</label>
+                  <input
+                    type="text"
+                    value={form.trade_name}
+                    onChange={(e) =>
+                      setForm({ ...form, trade_name: e.target.value })
+                    }
+                    placeholder="Trade name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Generic Name</label>
+                  <input
+                    type="text"
+                    value={form.generic_name}
+                    onChange={(e) =>
+                      setForm({ ...form, generic_name: e.target.value })
+                    }
+                    placeholder="Generic / combination name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Form</label>
+                  <input
+                    type="text"
+                    value={form.form}
+                    onChange={(e) =>
+                      setForm({ ...form, form: e.target.value })
+                    }
+                    placeholder="Powder / Solution / Injection..."
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Type</label>
+                  <select
+                    value={form.type}
+                    onChange={(e) =>
+                      setForm({ ...form, type: e.target.value })
+                    }
+                    className={inputClass + " bg-white"}
+                  >
+                    <option value="medicine">Medicine</option>
+                    <option value="vaccine">Vaccine</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Pack Sizes</label>
+                  <input
+                    type="text"
+                    value={form.pack_sizes}
+                    onChange={(e) =>
+                      setForm({ ...form, pack_sizes: e.target.value })
+                    }
+                    placeholder="e.g. 100 ml, 500 ml, 1 litre"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>Categories</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {["Poultry", "Cattle", "Fish"].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleFormCategory(cat)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+                        form.categories.includes(cat)
+                          ? "bg-emerald-600 border-emerald-600 text-white"
+                          : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>Ingredients (English)</label>
+                <textarea
+                  value={form.ingredients}
+                  onChange={(e) =>
+                    setForm({ ...form, ingredients: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Indications (English)</label>
+                <textarea
+                  value={form.indications}
+                  onChange={(e) =>
+                    setForm({ ...form, indications: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Poultry Dose (English)</label>
+                <textarea
+                  value={form.dose_poultry_en}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_poultry_en: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Poultry Dose (Bangla, for prescription)</label>
+                <textarea
+                  value={form.dose_poultry_bn}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_poultry_bn: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Cattle Dose (English)</label>
+                <textarea
+                  value={form.dose_cattle_en}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_cattle_en: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Cattle Dose (Bangla, for prescription)</label>
+                <textarea
+                  value={form.dose_cattle_bn}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_cattle_bn: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Fish Dose (English)</label>
+                <textarea
+                  value={form.dose_fish_en}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_fish_en: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Fish Dose (Bangla, for prescription)</label>
+                <textarea
+                  value={form.dose_fish_bn}
+                  onChange={(e) =>
+                    setForm({ ...form, dose_fish_bn: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  onClick={() => setShowForm(false)}
+                  className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveMedicine}
+                  disabled={saving}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 rounded text-xs font-semibold"
+                >
+                  {saving ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

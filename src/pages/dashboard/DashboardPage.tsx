@@ -72,6 +72,13 @@ let cachedPageState: {
 
 export default function Dashboard() {
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
+  // Cache gate: state is seeded from the module cache, so nothing
+  // renders until the cache is verified to belong to the signed-in
+  // user (or a fresh load replaces it). Without this, a logout/login
+  // in the same tab would show the previous user's page.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
   const [supplies, setSupplies] = useState<any[]>(
     cachedPageState?.supplies || []
   );
@@ -94,7 +101,26 @@ export default function Dashboard() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (cachedPageState?.initialized) return;
+    if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (role, area, DOC totals).
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          loadDashboardData();
+        } else {
+          setCacheVerified(true);
+        }
+      })();
+      return;
+    }
     loadDashboardData();
   }, []);
 
@@ -191,6 +217,7 @@ export default function Dashboard() {
       console.error("Failed to load dashboard data:", err);
     } finally {
       setLoading(false);
+      setCacheVerified(true);
     }
   }
 
@@ -411,6 +438,10 @@ export default function Dashboard() {
         {content}
       </Link>
     );
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (

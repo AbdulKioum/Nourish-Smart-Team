@@ -1619,6 +1619,13 @@ function TrackingContent({ role }: { role: any }) {
     cachedPageState?.trackings || []
   );
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
+  // Cache gate: state is seeded from the module cache, so nothing
+  // renders until the cache is verified to belong to the signed-in
+  // user (or a fresh load replaces it). Without this, a logout/login
+  // in the same tab would show the previous user's page.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
   const [toast, setToast] = useState("");
 
   // Collapsible "Track a Farmer" panel state
@@ -1698,7 +1705,7 @@ function TrackingContent({ role }: { role: any }) {
     return all;
   }
 
-  async function loadData() {
+  async function loadData(freshUser = false) {
     setLoading(true);
     const {
       data: { user },
@@ -1761,8 +1768,8 @@ function TrackingContent({ role }: { role: any }) {
     setFarmers(allowed);
 
     const ds = uniqSorted(allowed.map((f: any) => f.district));
-    let finalSelDistrict = selDistrict;
-    let finalSelUpazila = selUpazila;
+    let finalSelDistrict = freshUser ? "" : selDistrict;
+    let finalSelUpazila = freshUser ? "" : selUpazila;
     if (ds.length === 1) {
       finalSelDistrict = ds[0];
       setSelDistrict(ds[0]);
@@ -1787,23 +1794,58 @@ function TrackingContent({ role }: { role: any }) {
       trackings: loadedTrackings,
       selDistrict: finalSelDistrict,
       selUpazila: finalSelUpazila,
-      selCompany,
-      selAgent,
-      farmerQuery,
-      statusTab,
-      isMultiDate,
-      dateFrom,
-      dateTo,
-      logSearch,
-      logUser,
-      logDistrict,
-      logUpazila,
+      selCompany: freshUser ? "" : selCompany,
+      selAgent: freshUser ? "" : selAgent,
+      farmerQuery: freshUser ? "" : farmerQuery,
+      statusTab: freshUser ? "all" : statusTab,
+      isMultiDate: freshUser ? false : isMultiDate,
+      dateFrom: freshUser ? "" : dateFrom,
+      dateTo: freshUser ? "" : dateTo,
+      logSearch: freshUser ? "" : logSearch,
+      logUser: freshUser ? "" : logUser,
+      logDistrict: freshUser ? "" : logDistrict,
+      logUpazila: freshUser ? "" : logUpazila,
     };
     setLoading(false);
+    setCacheVerified(true);
   }
 
   useEffect(() => {
-    if (cachedPageState?.initialized) return;
+    if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page. Without this check the new
+      // user kept the previous user's farmer list, and new tracking
+      // notes were saved under the previous user's id and name.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          setSelDistrict("");
+          setSelUpazila("");
+          setSelCompany("");
+          setSelAgent("");
+          setFarmerQuery("");
+          setStatusTab("all");
+          setIsMultiDate(false);
+          setDateFrom("");
+          setDateTo("");
+          setLogSearch("");
+          setLogUser("");
+          setLogDistrict("");
+          setLogUpazila("");
+          loadData(true);
+        } else {
+          setCacheVerified(true);
+        }
+      })();
+      return;
+    }
     loadData();
   }, [role]);
 
@@ -2280,6 +2322,10 @@ function TrackingContent({ role }: { role: any }) {
   }, [loading, logGroups, searchParams]);
 
   /* --------------------------------- render ------------------------------- */
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-3 p-2.5 sm:p-4">

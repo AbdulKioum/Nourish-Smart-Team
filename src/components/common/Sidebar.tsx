@@ -19,6 +19,8 @@ import {
   FaTractor,
   FaRoute,
   FaMap,
+  FaCapsules,
+  FaFileMedical,
 } from "react-icons/fa";
 import { GiChicken, GiRooster } from "react-icons/gi";
 import { Capacitor } from "@capacitor/core";
@@ -240,6 +242,28 @@ export default function Sidebar({
           >
             <FaChartBar className="text-base shrink-0" />
             <span>Reports</span>
+          </Link>
+
+          <div className="mt-3 mb-1 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Medicine
+          </div>
+
+          <Link
+            to="/medicine-info"
+            onClick={handleMenuClick}
+            className={menuClass("/medicine-info")}
+          >
+            <FaCapsules className="text-base shrink-0" />
+            <span>Medicine Info</span>
+          </Link>
+
+          <Link
+            to="/prescriptions"
+            onClick={handleMenuClick}
+            className={menuClass("/prescriptions")}
+          >
+            <FaFileMedical className="text-base shrink-0" />
+            <span>Prescription</span>
           </Link>
 
           <div className="mt-3 mb-1 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">

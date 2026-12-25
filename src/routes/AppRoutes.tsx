@@ -23,6 +23,8 @@ import VisitsPage from "../pages/visits/VisitsPage";
 import AquaVisitsPage from "../pages/visits/AquaVisitsPage";
 import CattleVisitsPage from "../pages/visits/CattleVisitsPage";
 import ReportsPage from "../pages/reports/ReportsPage";
+import MedicineInfoPage from "../pages/medicine/MedicineInfoPage";
+import PrescriptionPage from "../pages/prescription/PrescriptionPage";
 import UsersPage from "../pages/users/UsersPage";
 import FarmerStatusPage from "../pages/farmers/FarmerStatusPage";
 import DocAgentsPage from "../pages/doc/DocAgentsPage";
@@ -224,6 +226,8 @@ export default function AppRoutes() {
           <Route path="/aqua-visits" element={<AquaVisitsPage />} />
           <Route path="/cattle-visits" element={<CattleVisitsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/medicine-info" element={<MedicineInfoPage />} />
+          <Route path="/prescriptions" element={<PrescriptionPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/farmer-status" element={<FarmerStatusPage />} />
           <Route path="/doc-agents" element={<DocAgentsPage />} />

@@ -103,6 +103,19 @@ function getSaleBreakdown(sa: any) {
   return items.filter((i) => i.val > 0);
 }
 
+// Total Monthly Sale is always the sum of the five sales (the form
+// auto-calculates it read-only), so derive it instead of trusting the
+// stored monthly_sale, which can be stale on old/externally edited rows.
+function getSaleTotal(sa: any) {
+  return (
+    Number(sa?.broiler_sale || 0) +
+    Number(sa?.layer_sale || 0) +
+    Number(sa?.sonali_sale || 0) +
+    Number(sa?.cattle_sale || 0) +
+    Number(sa?.fish_sale || 0)
+  );
+}
+
 function RecenterMap({ position }: { position: [number, number] }) {
   const map = useMap();
   useEffect(() => {
@@ -151,6 +164,14 @@ export default function SubAgentPage() {
   const { role } = useAuth();
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const subAgentMarkerRefs = useRef<Record<number, L.Marker | null>>({});
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
 
   const isFullAccess = role === "super_admin" || role === "manager";
 
@@ -364,6 +385,7 @@ export default function SubAgentPage() {
       unionFilter,
       bazarFilter,
     };
+    setCacheVerified(true);
   }
 
   useEffect(() => {
@@ -375,6 +397,24 @@ export default function SubAgentPage() {
       cachedPageState?.initialized &&
       cachedPageState.userRole === role
     ) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (list, area, permissions).
+      // If the session user changed, drop the cache and load fresh.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          loadData();
+        } else {
+          setCacheVerified(true);
+        }
+      })();
       return;
     }
     loadData();
@@ -663,7 +703,7 @@ export default function SubAgentPage() {
         sonali_sale: Number(form.sonali_sale || 0),
         cattle_sale: Number(form.cattle_sale || 0),
         fish_sale: Number(form.fish_sale || 0),
-        monthly_sale: form.monthly_sale === "" ? 0 : Number(form.monthly_sale),
+        monthly_sale: getSaleTotal(form),
         latitude: form.latitude === "" ? null : Number(form.latitude),
         longitude: form.longitude === "" ? null : Number(form.longitude),
       };
@@ -850,7 +890,7 @@ export default function SubAgentPage() {
         };
       }
       acc[key].subAgents.push(sa);
-      acc[key].totalSale += Number(sa.monthly_sale || 0);
+      acc[key].totalSale += getSaleTotal(sa);
       return acc;
     }, {})
   );
@@ -860,16 +900,16 @@ export default function SubAgentPage() {
     "All Companies";
 
   const totalMonthlySale = filteredSubAgents.reduce(
-    (sum, sa) => sum + Number(sa.monthly_sale || 0),
+    (sum, sa) => sum + getSaleTotal(sa),
     0
   );
 
   const companySummary = Object.values(
     filteredSubAgents.reduce((acc: any, sa) => {
-      const company = sa.companies?.company_name || "Unknown";
+      const company = String(sa.company_id || "unassigned");
       if (!acc[company]) {
         acc[company] = {
-          name: company,
+          name: sa.companies?.company_name || "Unassigned Company",
           agents: 0,
           broiler: 0,
           layer: 0,
@@ -885,7 +925,7 @@ export default function SubAgentPage() {
       acc[company].sonali += Number(sa.sonali_sale || 0);
       acc[company].cattle += Number(sa.cattle_sale || 0);
       acc[company].fish += Number(sa.fish_sale || 0);
-      acc[company].sale += Number(sa.monthly_sale || 0);
+      acc[company].sale += getSaleTotal(sa);
       return acc;
     }, {})
   );
@@ -938,7 +978,7 @@ export default function SubAgentPage() {
         Number(sa.sonali_sale || 0),
         Number(sa.cattle_sale || 0),
         Number(sa.fish_sale || 0),
-        Number(sa.monthly_sale || 0),
+        getSaleTotal(sa),
         sa.focus_item || "",
         sa.status || "",
       ]);
@@ -1078,13 +1118,17 @@ export default function SubAgentPage() {
       sonali_sale: String(sa.sonali_sale || 0),
       cattle_sale: String(sa.cattle_sale || 0),
       fish_sale: String(sa.fish_sale || 0),
-      monthly_sale: String(sa.monthly_sale || 0),
+      monthly_sale: String(getSaleTotal(sa)),
       focus_item: sa.focus_item || "",
       latitude: String(sa.latitude || ""),
       longitude: String(sa.longitude || ""),
       status: sa.status || "Active",
     });
     setShowForm(true);
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (
@@ -1456,7 +1500,7 @@ export default function SubAgentPage() {
                                   Monthly Sale
                                 </td>
                                 <td className="border px-2 py-1 font-bold text-emerald-700">
-                                  {Number(sa.monthly_sale || 0).toLocaleString()}
+                                  {getSaleTotal(sa).toLocaleString()}
                                 </td>
                               </tr>
                               {sa.focus_item && (
@@ -1627,7 +1671,7 @@ export default function SubAgentPage() {
                             </span>
                           </td>
                           <td className="border border-slate-300 px-2 py-1 text-right font-bold text-slate-800">
-                            {Number(sa.monthly_sale || 0).toLocaleString()}
+                            {getSaleTotal(sa).toLocaleString()}
                           </td>
                           <td className="border border-slate-300 px-2 py-1">
                             {sa.status}
@@ -1751,9 +1795,7 @@ export default function SubAgentPage() {
                       Total Monthly Sale
                     </td>
                     <td className="border border-slate-300 px-3 py-1.5 font-bold text-emerald-700">
-                      {Number(
-                        selectedSubAgent.monthly_sale || 0
-                      ).toLocaleString()}
+                      {getSaleTotal(selectedSubAgent).toLocaleString()}
                     </td>
                   </tr>
                   <tr>

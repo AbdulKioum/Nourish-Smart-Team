@@ -580,6 +580,14 @@ export default function FarmersPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
 
   if (role === "viewer") {
     return <div className="p-6 text-center text-slate-500">Access Denied</div>;
@@ -983,10 +991,31 @@ export default function FarmersPage() {
       unionFilter,
       farmCategoryFilter,
     };
+    setCacheVerified(true);
   }
 
   useEffect(() => {
-    if (cachedPageState?.initialized) return;
+    if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (list, area, permissions).
+      // If the session user changed, drop the cache and load fresh.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          loadData();
+        } else {
+          setCacheVerified(true);
+        }
+      })();
+      return;
+    }
     loadData();
   }, [role]);
 
@@ -1954,9 +1983,18 @@ export default function FarmersPage() {
         acc[company] = {
           company,
           totalFarmers: 0,
+          // poultryFarmers/cattleFarmers/fishFarmers count SHEDS (used as
+          // "Total Poultry Farms" / "Total Fish Farms" in the summary
+          // exports). The *FarmerCount fields count distinct FARMERS, for
+          // the "Poultry/Cattle/Fish Farmers" columns next to Total
+          // Farmers — a farmer with 2 poultry sheds is 1 poultry farmer,
+          // not 2, so Poultry Farmers can never exceed Total Farmers.
           poultryFarmers: 0,
           cattleFarmers: 0,
           fishFarmers: 0,
+          poultryFarmerCount: 0,
+          cattleFarmerCount: 0,
+          fishFarmerCount: 0,
           broiler: 0,
           layer: 0,
           sonali: 0,
@@ -2005,13 +2043,28 @@ export default function FarmersPage() {
 
       const c = acc[company];
       c.totalFarmers++;
+      const farmerCategories = getFarmerCategories(farmer);
+      if (farmerCategories.includes("Poultry")) c.poultryFarmerCount++;
+      if (farmerCategories.includes("Cattle")) c.cattleFarmerCount++;
+      if (farmerCategories.includes("Fish")) c.fishFarmerCount++;
       const shedFieldCounts: Record<string, string> = {
         broiler: "broilerFarmers", layer: "layerFarmers", sonali: "sonaliFarmers",
         duck: "duckFarmers", quail: "quailFarmers", deshi_chicken: "deshiFarmers",
         dairy_cow: "dairyCowFarmers", bull: "bullFarmers", calf_heifer: "calfHeiferFarmers",
       };
       getShedsForFarmer(farmer).forEach((shed: any) => {
-        [...POULTRY_FIELDS, ...CATTLE_FIELDS].forEach((k) => {
+        // Species "Farms" counts are category-gated like the totals
+        // below (and like Fish): a shed of another category can still
+        // carry a leftover stock value (e.g. category changed on
+        // edit), and counting it here would show Broiler Farms > 0
+        // while Total Broiler stays 0.
+        const speciesFields =
+          shed.farm_category === "Poultry"
+            ? POULTRY_FIELDS
+            : shed.farm_category === "Cattle"
+            ? CATTLE_FIELDS
+            : [];
+        speciesFields.forEach((k) => {
           if (Number(shed[k] || 0) > 0) c[shedFieldCounts[k]]++;
         });
         if (shed.farm_category === "Poultry") {
@@ -2639,9 +2692,9 @@ export default function FarmersPage() {
       const exportData = companySummary.map((row: any) => ({
         Company: row.company,
         Total_Farmers: row.totalFarmers,
-        Poultry_Farmers: row.poultryFarmers,
-        Cattle_Farmers: row.cattleFarmers,
-        Fish_Farmers: row.fishFarmers,
+        Poultry_Farmers: row.poultryFarmerCount,
+        Cattle_Farmers: row.cattleFarmerCount,
+        Fish_Farmers: row.fishFarmerCount,
       }));
       const worksheet = XLSX.utils.json_to_sheet(exportData);
       worksheet["!cols"] = [
@@ -2902,6 +2955,10 @@ export default function FarmersPage() {
     );
     setPickingShedIndex(null);
     setShowForm(true);
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (
@@ -4865,13 +4922,13 @@ export default function FarmersPage() {
                         {row.totalFarmers}
                       </td>
                       <td className="border px-3 py-1.5 text-center text-amber-700 font-semibold">
-                        {row.poultryFarmers}
+                        {row.poultryFarmerCount}
                       </td>
                       <td className="border px-3 py-1.5 text-center text-emerald-700 font-semibold">
-                        {row.cattleFarmers}
+                        {row.cattleFarmerCount}
                       </td>
                       <td className="border px-3 py-1.5 text-center text-sky-700 font-semibold">
-                        {row.fishFarmers}
+                        {row.fishFarmerCount}
                       </td>
                     </tr>
                   ))}

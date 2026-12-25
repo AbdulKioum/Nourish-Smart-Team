@@ -168,7 +168,10 @@ function getAgentCompanies(agent: any): any[] {
     return list.map((c: any) => ({
       ...c,
       company_id: String(c.company_id),
-      monthly_sale: Number((c.monthly_sale ?? linkSaleTotal(c)) || 0),
+      // Total is DERIVED from the five sales, never trusted from
+      // the stored monthly_sale (an old/stale row could disagree
+      // with its own B/S/L/C/F columns, like SubAgentPage).
+      monthly_sale: linkSaleTotal(c),
     }));
   }
   if (!agent?.company_id) return [];
@@ -184,7 +187,7 @@ function getAgentCompanies(agent: any): any[] {
       layer_sale: agent.layer_sale || 0,
       cattle_sale: agent.cattle_sale || 0,
       fish_sale: agent.fish_sale || 0,
-      monthly_sale: agent.monthly_sale || 0,
+      monthly_sale: linkSaleTotal(agent),
     },
   ];
 }
@@ -195,11 +198,21 @@ function isNonExclusive(agent: any): boolean {
 
 function getAgentTotalSale(agent: any): number {
   const links = getAgentCompanies(agent);
-  if (links.length === 0) return Number(agent?.monthly_sale || 0);
-  return links.reduce(
-    (sum, l) => sum + Number((l.monthly_sale ?? linkSaleTotal(l)) || 0),
-    0
-  );
+  if (links.length === 0) return linkSaleTotal(agent);
+  return links.reduce((sum, l) => sum + linkSaleTotal(l), 0);
+}
+
+// Per-species sums from the company links (the agent row is only a
+// summed copy and can go stale). Falls back to the agent row when
+// there are no links at all.
+function getAgentSaleSums(agent: any): any {
+  const links = getAgentCompanies(agent);
+  if (links.length === 0) return agent || {};
+  const sums: any = {};
+  SALE_KEYS.forEach((k) => {
+    sums[k] = links.reduce((sum: number, l: any) => sum + Number(l[k] || 0), 0);
+  });
+  return sums;
 }
 
 // Agent marker.
@@ -345,6 +358,14 @@ export default function AgentsPage() {
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const agentMarkerRefs = useRef<Record<number, L.Marker | null>>({});
   const myLocationMarkerRef = useRef<L.Marker | null>(null);
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
 
   if (role === "viewer") {
     return <div className="p-6 text-center text-slate-500">Access Denied</div>;
@@ -690,6 +711,7 @@ export default function AgentsPage() {
       exclusivityFilter,
       showFilters,
     };
+    setCacheVerified(true);
   }
 
   useEffect(() => {
@@ -699,6 +721,24 @@ export default function AgentsPage() {
     // render — a plain initialized-check would freeze a manager on the
     // first, officer-scoped load).
     if (cachedPageState?.initialized && cachedPageState.userRole === role) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (list, area, permissions).
+      // If the session user changed, drop the cache and load fresh.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          loadData();
+        } else {
+          setCacheVerified(true);
+        }
+      })();
       return;
     }
     loadData();
@@ -1445,11 +1485,23 @@ export default function AgentsPage() {
     return (a.agent_name || "").localeCompare(b.agent_name || "");
   });
 
+  // With a company filter on, only that company's link is visible:
+  // the grouped table, the Total Sale header and the Summary must
+  // all show that company alone, matching the filtered export.
+  // (filteredAgents keeps a non-exclusive agent when ANY link
+  // matches, so without this the other companies leak back in.)
+  const getVisibleLinks = (agent: any) =>
+    companyFilter
+      ? getAgentCompanies(agent).filter(
+          (c: any) => String(c.company_id) === companyFilter
+        )
+      : getAgentCompanies(agent);
+
   // Grouped per agent-company LINK, so a non-exclusive agent appears
   // under every company it is linked to (not only its primary one).
   const companyGroupedAgents = Object.values(
     sortedAgents.reduce((acc: Record<string, any>, agent: any) => {
-      getAgentCompanies(agent).forEach((link: any) => {
+      getVisibleLinks(agent).forEach((link: any) => {
         const key = String(link.company_id || "unassigned");
         if (!acc[key]) {
           const compName = link.company_name || "Unassigned Company";
@@ -1464,7 +1516,7 @@ export default function AgentsPage() {
         }
         acc[key].agents.push({ agent, link });
         acc[key].totalSale += Number(
-          (link.monthly_sale ?? linkSaleTotal(link)) || 0
+          linkSaleTotal(link) || 0
         );
       });
       return acc;
@@ -1482,8 +1534,18 @@ export default function AgentsPage() {
   const nonExPopupAgent =
     agents.find((a: any) => a.id === nonExPopupAgentId) || null;
 
+  // agent.monthly_sale is the SUM across all companies, so with a
+  // company filter the header total must add only that link's sale.
   const totalMonthlySale = filteredAgents.reduce(
-    (sum, agent) => sum + Number(agent.monthly_sale || 0),
+    (sum, agent) =>
+      sum +
+      (companyFilter
+        ? getVisibleLinks(agent).reduce(
+            (s: number, link: any) =>
+              s + Number(linkSaleTotal(link) || 0),
+            0
+          )
+        : getAgentTotalSale(agent)),
     0
   );
 
@@ -1492,7 +1554,7 @@ export default function AgentsPage() {
   // company via a Set of distinct agent ids).
   const companySummary = Object.values(
     filteredAgents.reduce((acc: any, agent) => {
-      getAgentCompanies(agent).forEach((link: any) => {
+      getVisibleLinks(agent).forEach((link: any) => {
         const company = link.company_name || "Unknown";
         if (!acc[company]) {
           acc[company] = {
@@ -1515,7 +1577,7 @@ export default function AgentsPage() {
         acc[company].cattle += Number(link.cattle_sale || 0);
         acc[company].fish += Number(link.fish_sale || 0);
         acc[company].sale += Number(
-          (link.monthly_sale ?? linkSaleTotal(link)) || 0
+          linkSaleTotal(link) || 0
         );
       });
       return acc;
@@ -1555,9 +1617,27 @@ export default function AgentsPage() {
       ];
 
       sortedAgents.forEach((agent: any) => {
+        // With a company filter on, the table shows only that
+        // company's link sale for a non-exclusive agent, so the
+        // export must use that link too — the agent row itself
+        // holds the SUM across all companies and the primary
+        // company name, which would not match the filtered table
+        // (or the file name). No filter: summed sales as before.
+        const exportLink = companyFilter
+          ? getAgentCompanies(agent).find(
+              (c: any) => String(c.company_id) === companyFilter
+            )
+          : null;
+        const saleSource = exportLink || getAgentSaleSums(agent);
         worksheet.addRow([
-          agent.companies?.company_name || "",
-          agent.agent_code || "-",
+          exportLink?.company_name ||
+            agent.companies?.company_name ||
+            "",
+          // Agent ID is Nourish-only (the table hides it for other
+          // companies), so a non-Nourish filtered export blanks it.
+          !exportLink || isNourishName(exportLink.company_name)
+            ? agent.agent_code || "-"
+            : "-",
           agent.agent_name || "",
           agent.proprietor || "",
           agent.mobile || "",
@@ -1567,12 +1647,14 @@ export default function AgentsPage() {
           agent.bazar || "",
           agent.latitude ?? "",
           agent.longitude ?? "",
-          Number(agent.broiler_sale || 0),
-          Number(agent.layer_sale || 0),
-          Number(agent.sonali_sale || 0),
-          Number(agent.cattle_sale || 0),
-          Number(agent.fish_sale || 0),
-          Number(agent.monthly_sale || 0),
+          Number(saleSource.broiler_sale || 0),
+          Number(saleSource.layer_sale || 0),
+          Number(saleSource.sonali_sale || 0),
+          Number(saleSource.cattle_sale || 0),
+          Number(saleSource.fish_sale || 0),
+          // Derived from the five sale columns beside it, so the
+          // export can never disagree with itself.
+          linkSaleTotal(saleSource),
           agent.focus_item || "",
           agent.status || "",
           getAgentCompanies(agent)
@@ -1647,7 +1729,13 @@ export default function AgentsPage() {
         "Total",
       ];
       sortedAgents.forEach((agent: any) => {
-        getAgentCompanies(agent).forEach((link: any) => {
+        getAgentCompanies(agent)
+          .filter(
+            (link: any) =>
+              !companyFilter ||
+              String(link.company_id) === companyFilter
+          )
+          .forEach((link: any) => {
           linkSheet.addRow([
             agent.agent_name || "",
             link.company_name || "",
@@ -1656,7 +1744,7 @@ export default function AgentsPage() {
             Number(link.layer_sale || 0),
             Number(link.cattle_sale || 0),
             Number(link.fish_sale || 0),
-            Number((link.monthly_sale ?? linkSaleTotal(link)) || 0),
+            Number(linkSaleTotal(link) || 0),
           ]);
         });
       });
@@ -1742,7 +1830,7 @@ export default function AgentsPage() {
       layer_sale: String(c.layer_sale ?? 0),
       cattle_sale: String(c.cattle_sale ?? 0),
       fish_sale: String(c.fish_sale ?? 0),
-      monthly_sale: String(c.monthly_sale ?? linkSaleTotal(c)),
+      monthly_sale: String(linkSaleTotal(c)),
     }));
     setEditingId(agent.id);
     setFormType(formLinks.length >= 2 ? "nonexclusive" : "exclusive");
@@ -1762,13 +1850,17 @@ export default function AgentsPage() {
       sonali_sale: String(agent.sonali_sale || 0),
       cattle_sale: String(agent.cattle_sale || 0),
       fish_sale: String(agent.fish_sale || 0),
-      monthly_sale: String(agent.monthly_sale || 0),
+      monthly_sale: String(getAgentTotalSale(agent)),
       focus_item: agent.focus_item || "",
       latitude: String(agent.latitude || ""),
       longitude: String(agent.longitude || ""),
       status: agent.status || "Active",
     });
     setShowForm(true);
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (
@@ -2274,7 +2366,7 @@ export default function AgentsPage() {
                                             <td className="text-right">{Number(link.fish_sale || 0)}</td>
                                             <td className="text-right font-bold text-emerald-700">
                                               {Number(
-                                                (link.monthly_sale ?? linkSaleTotal(link)) || 0
+                                                linkSaleTotal(link) || 0
                                               ).toLocaleString()}
                                             </td>
                                           </tr>
@@ -2510,7 +2602,7 @@ export default function AgentsPage() {
                           </td>
                           <td className="border border-slate-300 px-2 py-1 text-right font-bold text-slate-800">
                             {Number(
-                              (link.monthly_sale ?? linkSaleTotal(link)) || 0
+                              linkSaleTotal(link) || 0
                             ).toLocaleString()}
                           </td>
                           <td className="border border-slate-300 px-2 py-1">
@@ -2603,7 +2695,7 @@ export default function AgentsPage() {
                 </span>
                 <span className="ml-auto text-[11px] font-bold text-emerald-700 whitespace-nowrap">
                   {Number(
-                    (c.monthly_sale ?? linkSaleTotal(c)) || 0
+                    linkSaleTotal(c) || 0
                   ).toLocaleString()}
                 </span>
               </div>
@@ -2785,11 +2877,11 @@ export default function AgentsPage() {
                       Sale Breakdown
                     </td>
                     <td className="border border-slate-300 px-3 py-1.5 font-semibold text-blue-700">
-                      <span>Broiler: {selectedAgent.broiler_sale || 0}</span> •{" "}
-                      <span>Layer: {selectedAgent.layer_sale || 0}</span> •{" "}
-                      <span>Sonali: {selectedAgent.sonali_sale || 0}</span> •{" "}
-                      <span>Cattle: {selectedAgent.cattle_sale || 0}</span> •{" "}
-                      <span>Fish: {selectedAgent.fish_sale || 0}</span>
+                      <span>Broiler: {getAgentSaleSums(selectedAgent).broiler_sale || 0}</span> •{" "}
+                      <span>Layer: {getAgentSaleSums(selectedAgent).layer_sale || 0}</span> •{" "}
+                      <span>Sonali: {getAgentSaleSums(selectedAgent).sonali_sale || 0}</span> •{" "}
+                      <span>Cattle: {getAgentSaleSums(selectedAgent).cattle_sale || 0}</span> •{" "}
+                      <span>Fish: {getAgentSaleSums(selectedAgent).fish_sale || 0}</span>
                     </td>
                   </tr>
                   <tr>
@@ -2797,7 +2889,7 @@ export default function AgentsPage() {
                       Total Monthly Sale
                     </td>
                     <td className="border border-slate-300 px-3 py-1.5 font-bold text-emerald-700">
-                      {Number(selectedAgent.monthly_sale || 0).toLocaleString()}
+                      {getAgentTotalSale(selectedAgent).toLocaleString()}
                     </td>
                   </tr>
                   <tr>
@@ -2852,7 +2944,7 @@ export default function AgentsPage() {
                           <td className="border px-2 py-1 text-right">{Number(c.cattle_sale || 0)}</td>
                           <td className="border px-2 py-1 text-right">{Number(c.fish_sale || 0)}</td>
                           <td className="border px-2 py-1 text-right font-bold text-emerald-700">
-                            {Number((c.monthly_sale ?? linkSaleTotal(c)) || 0).toLocaleString()}
+                            {Number(linkSaleTotal(c) || 0).toLocaleString()}
                           </td>
                         </tr>
                       ))}

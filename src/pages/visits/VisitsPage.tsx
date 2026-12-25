@@ -510,6 +510,7 @@ function getShedVisitStatus(
   statusDate: string;
   daysSinceSale: number | null;
   closedType: string;
+  category: string;
 } {
   const sheds = getShedsForFarmer(farmer);
   const shedId =
@@ -549,11 +550,42 @@ function getShedVisitStatus(
       shed?.status === "Active" || shed?.status === "Inactive"
         ? shed.status
         : "Active";
+  // This shed's own category: its last closed batch first (an Active/
+  // Inactive row is about that batch), then the shed's own stock /
+  // farm category. Empty means "unknown" — the caller falls back to
+  // the farmer-level category. Without this, every non-running shed
+  // of a multi-shed farmer took the farmer's category (the first
+  // running batch's, or a guess from farmer totals), so a Layer shed
+  // could be counted, filtered and exported as Broiler.
+  const closedRaw = String(closed[0]?.category || "").trim();
+  let category =
+    CATEGORIES.find((c) => c.toLowerCase() === closedRaw.toLowerCase()) ||
+    "";
+  if (!category && shed?.farm_category === "Cattle") category = "Cattle";
+  if (!category && shed?.farm_category === "Fish") category = "Fish";
+  if (!category) {
+    const stockCats: [string, string][] = [
+      ["broiler", "Broiler"],
+      ["layer", "Layer"],
+      ["sonali", "Sonali"],
+      ["duck", "Duck"],
+      ["quail", "Quail"],
+    ];
+    let bestQty = 0;
+    stockCats.forEach(([field, label]) => {
+      const qty = Number(shed?.[field] || 0);
+      if (qty > bestQty) {
+        bestQty = qty;
+        category = label;
+      }
+    });
+  }
   return {
     status,
     statusDate: lastSale || "",
     daysSinceSale: days,
     closedType: closed[0]?.status || "",
+    category,
   };
 }
 
@@ -793,6 +825,14 @@ let cachedPageState: {
 
 export default function VetVisitsPage() {
   const { role } = useAuth();
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
   const isSuperAdmin = role === "super_admin";
   const isFullAccess = role === "super_admin" || role === "manager";
   // Permissions (src/utils/accessControl.ts): this page is the POULTRY
@@ -1121,6 +1161,24 @@ export default function VetVisitsPage() {
 
   useEffect(() => {
     if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (list, area, permissions).
+      // If the session user changed, drop the cache and load fresh.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          loadInitialData();
+        } else {
+          setCacheVerified(true);
+        }
+      })();
       return;
     }
     loadInitialData();
@@ -1559,6 +1617,7 @@ export default function VetVisitsPage() {
         searchQuery,
       };
     }
+    setCacheVerified(true);
     setLoading(false);
   }
 
@@ -5002,7 +5061,10 @@ ${currentUserProfile.region}`;
         kind: "shed",
         key: "s" + String(ss.shed?.id ?? `${f.id}-${rows.length}`),
         status: ss.status,
-        category: f.category,
+        // The shed's own category (its last closed batch / stock),
+        // not the farmer-level one — summary counts, the category
+        // filter and the Excel Category column all read this.
+        category: ss.category || f.category,
         farmer: f,
         visit: null,
         shed: ss.shed,
@@ -5347,6 +5409,7 @@ ${currentUserProfile.region}`;
               statusDate: "",
               daysSinceSale: null,
               closedType: "",
+              category: cat,
             });
           }
           return {
@@ -5714,6 +5777,10 @@ ${currentUserProfile.region}`;
   );
 
   // ================= PART 2B OF 2 (Paste right below Part 2A) =================
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
+  }
 
   return (
     <div className="p-3 sm:p-5 max-w-7xl mx-auto space-y-4">

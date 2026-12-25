@@ -458,6 +458,14 @@ let cachedPageState: {
 
 export default function DocTrackingPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
 
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
   const [importing, setImporting] = useState(false);
@@ -638,6 +646,24 @@ export default function DocTrackingPage() {
 
   useEffect(() => {
     if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page (list, area, permissions).
+      // If the session user changed, drop the cache and load fresh.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          !user ||
+          String(cachedPageState?.userId || "") !== String(user.id)
+        ) {
+          cachedPageState = null;
+          initTrackingPage(true);
+        } else {
+          setCacheVerified(true);
+        }
+      })();
       return;
     }
     initTrackingPage(true);
@@ -774,6 +800,7 @@ export default function DocTrackingPage() {
       setAssignedCategories(uCats);
 
       await loadAllData(role, uUpazilas, uid, uName, uCats);
+      setCacheVerified(true);
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to initialize page.");
     } finally {
@@ -1159,14 +1186,25 @@ export default function DocTrackingPage() {
         );
       }
 
-      const importedDates = Array.from(new Set(payload.map((p) => p.h_date)));
-      const importedDocIds = Array.from(new Set(payload.map((p) => p.doc_id)));
+      // Delete only the exact (h_date, doc_id) pairs present in the
+      // file. Deleting by dates x doc_ids separately would also wipe
+      // supplies for combinations NOT in the file (e.g. file has
+      // D1/AgentA and D2/AgentB -> D1/AgentB and D2/AgentA would be
+      // deleted too, orphaning their trackings).
+      const importedPairs = Array.from(
+        new Map(
+          payload.map((p) => [`${p.h_date}__${p.doc_id}`, p] as const)
+        ).values()
+      );
 
-      await supabase
-        .from("doc_supplies")
-        .delete()
-        .in("h_date", importedDates)
-        .in("doc_id", importedDocIds);
+      for (const pair of importedPairs) {
+        const { error: delErr } = await supabase
+          .from("doc_supplies")
+          .delete()
+          .eq("h_date", pair.h_date)
+          .eq("doc_id", pair.doc_id);
+        if (delErr) throw delErr;
+      }
 
       const { error: insErr } = await supabase
         .from("doc_supplies")
@@ -2825,30 +2863,38 @@ export default function DocTrackingPage() {
     return { company: comp, qty: compQty, pctOfTracked, pctOfTotal };
   });
 
-  const pcdBreakdown = allPcdTypes.map((pcd) => {
-    const supQty = supplies
-      .filter((s) => {
-        if (!matchingAgentDocIds.has(normStr(s.doc_id))) return false;
-        const matchFrom = !reportFromDate || s.h_date >= reportFromDate;
-        const matchTo = !reportToDate || s.h_date <= reportToDate;
-        return matchFrom && matchTo && normCode(s.pcd) === normCode(pcd);
-      })
-      .reduce((sum, s) => sum + (Number(s.qty) || 0), 0);
+  // The DOC Type filter must apply here too — the header cards and the
+  // company table above already honour it, so without this the DOC
+  // Type Wise Summary column sums disagreed with the cards in the
+  // same modal whenever a single DOC type was selected.
+  const pcdBreakdown = allPcdTypes
+    .filter(
+      (pcd) => !reportPcdFilter || normCode(pcd) === normCode(reportPcdFilter)
+    )
+    .map((pcd) => {
+      const supQty = supplies
+        .filter((s) => {
+          if (!matchingAgentDocIds.has(normStr(s.doc_id))) return false;
+          const matchFrom = !reportFromDate || s.h_date >= reportFromDate;
+          const matchTo = !reportToDate || s.h_date <= reportToDate;
+          return matchFrom && matchTo && normCode(s.pcd) === normCode(pcd);
+        })
+        .reduce((sum, s) => sum + (Number(s.qty) || 0), 0);
 
-    const trkQty = trackings
-      .filter((t) => {
-        if (!matchingAgentDocIds.has(normStr(t.doc_id))) return false;
-        const matchFrom = !reportFromDate || t.h_date >= reportFromDate;
-        const matchTo = !reportToDate || t.h_date <= reportToDate;
-        return matchFrom && matchTo && normCode(t.pcd) === normCode(pcd);
-      })
-      .reduce((sum, t) => sum + (Number(t.qty) || 0), 0);
+      const trkQty = trackings
+        .filter((t) => {
+          if (!matchingAgentDocIds.has(normStr(t.doc_id))) return false;
+          const matchFrom = !reportFromDate || t.h_date >= reportFromDate;
+          const matchTo = !reportToDate || t.h_date <= reportToDate;
+          return matchFrom && matchTo && normCode(t.pcd) === normCode(pcd);
+        })
+        .reduce((sum, t) => sum + (Number(t.qty) || 0), 0);
 
-    const untrkQty = Math.max(0, supQty - trkQty);
-    const pct = supQty > 0 ? ((trkQty / supQty) * 100).toFixed(1) : "0.0";
+      const untrkQty = Math.max(0, supQty - trkQty);
+      const pct = supQty > 0 ? ((trkQty / supQty) * 100).toFixed(1) : "0.0";
 
-    return { pcd, supQty, trkQty, untrkQty, pct };
-  });
+      return { pcd, supQty, trkQty, untrkQty, pct };
+    });
 
   // Build unified blocks per agent (latest h_date first)
   function buildAgentBlocks(agent: DocAgent) {
@@ -3459,6 +3505,14 @@ export default function DocTrackingPage() {
     (farmerEntryMode === "other_agent" && !!selectedFarmerId) ||
     farmerEntryMode === "create_farmer" ||
     farmerEntryMode === "only_track";
+
+  if (!cacheVerified) {
+    return (
+      <div className="p-6 text-center text-slate-500">
+        {errorMsg || "Loading..."}
+      </div>
+    );
+  }
 
   return (
     <div className="p-2 sm:p-4 max-w-7xl mx-auto space-y-2.5">

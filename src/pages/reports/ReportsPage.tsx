@@ -187,6 +187,14 @@ let cachedPageState: {
 
 export default function ReportsPage() {
   const navigate = useNavigate();
+  // Cache gate: state above/below is seeded from the module cache, so
+  // nothing renders until the cache is verified to belong to the
+  // signed-in user (or a fresh load replaces it). Without this, the
+  // async user check below would let the previous user's list flash
+  // on screen after a logout/login in the same tab.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
   const [selectedCategory, setSelectedCategory] = useState<
     "all" | "Broiler" | "Layer" | "Sonali" | "Fish" | "Cattle"
   >(cachedPageState?.selectedCategory || "all");
@@ -323,14 +331,18 @@ export default function ReportsPage() {
         const cachedUsersEmpty =
           (cachedPageState.usersList || []).length === 0;
         const {
-          data: { user },
-        } = await supabase.auth.getUser();
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
         if (
-          (user && String(cachedUserId || "") !== String(user.id)) ||
+          !user ||
+          String(cachedUserId || "") !== String(user.id) ||
           cachedUsersEmpty
         ) {
           cachedPageState = null;
           loadReportsData();
+        } else {
+          setCacheVerified(true);
         }
         return;
       }
@@ -625,6 +637,7 @@ export default function ReportsPage() {
       toDate,
     };
 
+    setCacheVerified(true);
     setLoading(false);
   }
 
@@ -774,7 +787,8 @@ export default function ReportsPage() {
 
     const headerTitle = buildWhatsAppHeaderLine(
       visit.hatchery || "Nourish",
-      rep.feed_company || "Nourish",
+      // After Sale rows carry the feed company as `feed_mill`.
+      rep.feed_company || rep.feed_mill || "Nourish",
       catName,
       `${catName} Farm visit Observation Report`
     );
@@ -824,8 +838,8 @@ ${feedSection}
 
 ${fcrSection}
 --------------------------------------------
-Feed - ${rep.feed_company || "-"}
-Feed Type - ${rep.feed_type || "-"}
+Feed - ${rep.feed_company || rep.feed_mill || "-"}
+Feed Type - ${rep.feed_type || rep.feed || "-"}
 MFG: ${rep.pro_date ? formatDmy(rep.pro_date) : "-"}
 Batch: ${rep.batch_no || "-"}
 ${findingsBlock}${remarksBlock}${summaryLine}
@@ -1193,11 +1207,37 @@ ${currentUserProfile.region}`;
     });
 
   // Feed Type options come from the rows left AFTER all other filters,
-  // so the dropdown only ever lists types actually on screen.
+  // so the dropdown only ever lists types actually on screen. After
+  // Sale rows store the feed type as `feed` (Last Feed), not
+  // `feed_type` — read it the same way the table and export do, or
+  // After Sale rows can never match this filter.
+  const getFeedTypeValue = (r: any) =>
+    String((r._repKind === "after_sale" ? r.feed : r.feed_type) || "").trim();
+
+  // Age matching, shared by the Feed Type options and the final list:
+  // the dropdown must only list types on rows that also pass the Age
+  // filter, or picking a type from another age empties the table.
+  const matchesAgeFilter = (r: any) => {
+    if (isMultiAge) {
+      const fromRaw = ageFrom.trim() === "" ? null : Number(ageFrom);
+      const toRaw = ageTo.trim() === "" ? null : Number(ageTo);
+      const from = fromRaw !== null && !isNaN(fromRaw) ? fromRaw : null;
+      const to = toRaw !== null && !isNaN(toRaw) ? toRaw : null;
+      if (from === null && to === null) return true;
+      const n = Number(r.ageNum);
+      if (from !== null && n < from) return false;
+      if (to !== null && n > to) return false;
+      return true;
+    }
+    if (ageFilter === "all") return true;
+    return r.ageLabel === ageFilter;
+  };
+
   const feedTypeOptions = Array.from(
     new Set(
       filteredReportsBase
-        .map((r: any) => String(r.feed_type || "").trim())
+        .filter(matchesAgeFilter)
+        .map(getFeedTypeValue)
         .filter(Boolean)
     )
   ).sort();
@@ -1206,7 +1246,7 @@ ${currentUserProfile.region}`;
     feedTypeFilter === "all"
       ? filteredReportsBase
       : filteredReportsBase.filter(
-          (r: any) => String(r.feed_type || "").trim() === feedTypeFilter
+          (r: any) => getFeedTypeValue(r) === feedTypeFilter
         );
 
   // Age options come from the rows left after the feed-type filter, in
@@ -1219,23 +1259,7 @@ ${currentUserProfile.region}`;
     .map(([label, days]) => ({ label: label as string, days: days as number }))
     .sort((a, b) => b.days - a.days || (a.label < b.label ? -1 : 1));
 
-  const filteredReports =
-    afterFeedType.filter((r: any) => {
-      if (isMultiAge) {
-        const fromRaw = ageFrom.trim() === "" ? null : Number(ageFrom);
-        const toRaw = ageTo.trim() === "" ? null : Number(ageTo);
-        const from =
-          fromRaw !== null && !isNaN(fromRaw) ? fromRaw : null;
-        const to = toRaw !== null && !isNaN(toRaw) ? toRaw : null;
-        if (from === null && to === null) return true;
-        const n = Number(r.ageNum);
-        if (from !== null && n < from) return false;
-        if (to !== null && n > to) return false;
-        return true;
-      }
-      if (ageFilter === "all") return true;
-      return r.ageLabel === ageFilter;
-    });
+  const filteredReports = afterFeedType.filter(matchesAgeFilter);
 
   // Egg columns only when a Layer report is actually shown: a Broiler /
   // Sonali selection has no layer rows, so the two egg columns hide.
@@ -1706,6 +1730,10 @@ async function saveBufferOrBlob(
       console.error("Filtered reports export error:", err);
       alert("Reports export failed.");
     }
+  }
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
 
   return (

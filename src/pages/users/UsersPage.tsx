@@ -30,6 +30,9 @@ interface UserRecord {
   role: string;
   status: string;
   designation?: string;
+  degree?: string;
+  bvc_reg_no?: string;
+  mobile?: string;
   region?: string;
   avatar_url?: string | null;
   districts?: string[];
@@ -73,6 +76,13 @@ export default function UsersPage() {
     cachedPageState?.users || []
   );
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
+  // Cache gate: state is seeded from the module cache, so nothing
+  // renders until the cache is verified to belong to the signed-in
+  // user (or a fresh load replaces it). Without this, a logout/login
+  // in the same tab would show the previous user's page.
+  const [cacheVerified, setCacheVerified] = useState(
+    !cachedPageState?.initialized
+  );
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -111,6 +121,9 @@ export default function UsersPage() {
     password: string;
     full_name: string;
     designation: string;
+    degree: string;
+    bvc_reg_no: string;
+    mobile: string;
     region: string;
     avatar_url: string;
     role: string;
@@ -123,6 +136,9 @@ export default function UsersPage() {
     password: "",
     full_name: "",
     designation: "Customer Service Officer",
+    degree: "",
+    bvc_reg_no: "",
+    mobile: "",
     region: "Mymensingh Zone",
     avatar_url: "",
     role: "officer",
@@ -134,6 +150,29 @@ export default function UsersPage() {
 
   useEffect(() => {
     if (cachedPageState?.initialized) {
+      // The module cache survives a logout/login in the same tab — never
+      // serve another user's cached page. The cached currentUserId also
+      // drives the self-delete guard, so a stale id could let the new
+      // user delete their own account.
+      (async () => {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (
+          user &&
+          String(cachedPageState?.userId || "") === String(user.id)
+        ) {
+          setCacheVerified(true);
+          return;
+        }
+        cachedPageState = null;
+        const [me, locs] = await Promise.all([
+          loadCurrentUser(),
+          loadLocations(),
+        ]);
+        await loadUsers(me, locs);
+      })();
       return;
     }
     // loadUsers saves the cache, so it runs after the other two loads and
@@ -198,19 +237,40 @@ export default function UsersPage() {
       setErrorMsg("");
 
       const data = await getUsers();
-      const { data: avatarsData } = await supabase
-        .from("users")
-        .select("id, avatar_url");
+      // Doctor profile fields (degree / BVC reg. no. / mobile) come
+      // from users-profile-migration.sql; if those columns are not
+      // there yet, fall back to the avatar-only select so the list
+      // still loads.
+      let profileRows: any[] | null = null;
+      {
+        const { data: profData, error: profError } = await supabase
+          .from("users")
+          .select("id, avatar_url, degree, bvc_reg_no, designation, mobile");
+        if (!profError && profData) profileRows = profData;
+      }
+      if (!profileRows) {
+        const { data: avatarsData } = await supabase
+          .from("users")
+          .select("id, avatar_url");
+        profileRows = avatarsData || [];
+      }
 
-      const avatarMap = new Map<string, string | null>();
-      (avatarsData || []).forEach((row: any) => {
-        avatarMap.set(String(row.id), row.avatar_url || null);
+      const profileMap = new Map<string, any>();
+      (profileRows || []).forEach((row: any) => {
+        profileMap.set(String(row.id), row);
       });
 
-      const merged = (data || []).map((u: any) => ({
-        ...u,
-        avatar_url: u.avatar_url ?? avatarMap.get(String(u.id)) ?? null,
-      }));
+      const merged = (data || []).map((u: any) => {
+        const prof = profileMap.get(String(u.id));
+        return {
+          ...u,
+          avatar_url: u.avatar_url ?? prof?.avatar_url ?? null,
+          degree: u.degree ?? prof?.degree ?? "",
+          bvc_reg_no: u.bvc_reg_no ?? prof?.bvc_reg_no ?? "",
+          mobile: u.mobile ?? prof?.mobile ?? "",
+          designation: u.designation ?? prof?.designation ?? "",
+        };
+      });
 
       setUsers(merged);
 
@@ -233,6 +293,7 @@ export default function UsersPage() {
       setErrorMsg(error?.message || "Failed to load users.");
     } finally {
       setLoading(false);
+      setCacheVerified(true);
     }
   }
 
@@ -366,6 +427,9 @@ export default function UsersPage() {
       password: "",
       full_name: "",
       designation: "Customer Service Officer",
+      degree: "",
+      bvc_reg_no: "",
+      mobile: "",
       region: "Mymensingh Zone",
       avatar_url: "",
       role: "officer",
@@ -393,6 +457,9 @@ export default function UsersPage() {
       password: "",
       full_name: user.full_name || "",
       designation: user.designation || "Customer Service Officer",
+      degree: user.degree || "",
+      bvc_reg_no: user.bvc_reg_no || "",
+      mobile: user.mobile || "",
       region: user.region || "Mymensingh Zone",
       avatar_url: user.avatar_url || "",
       role: validRole,
@@ -414,6 +481,27 @@ export default function UsersPage() {
     setIsUpazilaDropdownOpen(false);
   }
 
+  // Direct users-table profile update. If the degree / bvc_reg_no /
+  // mobile columns do not exist yet (users-profile-migration.sql not
+  // run), retry without them so the existing user save never breaks.
+  async function updateUserProfile(
+    matchColumn: string,
+    matchValue: string,
+    payload: any
+  ) {
+    const { error } = await supabase
+      .from("users")
+      .update(payload)
+      .eq(matchColumn, matchValue);
+    if (error) {
+      const rest = { ...payload };
+      delete rest.degree;
+      delete rest.bvc_reg_no;
+      delete rest.mobile;
+      await supabase.from("users").update(rest).eq(matchColumn, matchValue);
+    }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -431,21 +519,22 @@ export default function UsersPage() {
           assigned_categories: formData.assigned_categories,
         });
 
-        // Also directly update designation, region, full_name, avatar_url in `users` table
-        await supabase
-          .from("users")
-          .update({
-            full_name: formData.full_name.trim(),
-            designation: formData.designation.trim(),
-            region: formData.region.trim(),
-            avatar_url: formData.avatar_url || null,
-            role: formData.role,
-            status: formData.status,
-            districts: formData.districts,
-            upazilas: formData.upazilas,
-            assigned_categories: formData.assigned_categories,
-          })
-          .eq("id", editingUser.id);
+        // Also directly update designation, degree, BVC reg. no.,
+        // mobile, region, full_name, avatar_url in `users` table
+        await updateUserProfile("id", editingUser.id, {
+          full_name: formData.full_name.trim(),
+          designation: formData.designation.trim(),
+          degree: formData.degree.trim() || null,
+          bvc_reg_no: formData.bvc_reg_no.trim() || null,
+          mobile: formData.mobile.trim() || null,
+          region: formData.region.trim(),
+          avatar_url: formData.avatar_url || null,
+          role: formData.role,
+          status: formData.status,
+          districts: formData.districts,
+          upazilas: formData.upazilas,
+          assigned_categories: formData.assigned_categories,
+        });
 
         setSuccessMsg("User updated successfully.");
       } else {
@@ -468,26 +557,23 @@ export default function UsersPage() {
         });
 
         const newId = created?.id || created?.user?.id;
+        const profilePayload = {
+          designation: formData.designation.trim(),
+          degree: formData.degree.trim() || null,
+          bvc_reg_no: formData.bvc_reg_no.trim() || null,
+          mobile: formData.mobile.trim() || null,
+          region: formData.region.trim(),
+          avatar_url: formData.avatar_url || null,
+          assigned_categories: formData.assigned_categories,
+        };
         if (newId) {
-          await supabase
-            .from("users")
-            .update({
-              designation: formData.designation.trim(),
-              region: formData.region.trim(),
-              avatar_url: formData.avatar_url || null,
-              assigned_categories: formData.assigned_categories,
-            })
-            .eq("id", newId);
+          await updateUserProfile("id", newId, profilePayload);
         } else {
-          await supabase
-            .from("users")
-            .update({
-              designation: formData.designation.trim(),
-              region: formData.region.trim(),
-              avatar_url: formData.avatar_url || null,
-              assigned_categories: formData.assigned_categories,
-            })
-            .eq("email", formData.email.trim());
+          await updateUserProfile(
+            "email",
+            formData.email.trim(),
+            profilePayload
+          );
         }
 
         setSuccessMsg("User created successfully.");
@@ -608,6 +694,10 @@ export default function UsersPage() {
   }
 
   const activeCount = users.filter((u) => u.status === "active").length;
+
+  if (!cacheVerified) {
+    return <div className="p-6 text-center text-slate-500">Loading...</div>;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto overflow-x-hidden">
@@ -1199,6 +1289,53 @@ export default function UsersPage() {
                       setFormData({ ...formData, region: e.target.value })
                     }
                     placeholder="e.g. Mymensingh Zone"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                    Degree
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.degree}
+                    onChange={(e) =>
+                      setFormData({ ...formData, degree: e.target.value })
+                    }
+                    placeholder="e.g. DVM, MS (Pharmacology)"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                    BVC Reg. No.
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.bvc_reg_no}
+                    onChange={(e) =>
+                      setFormData({ ...formData, bvc_reg_no: e.target.value })
+                    }
+                    placeholder="e.g. 4010"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                    Mobile
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.mobile}
+                    onChange={(e) =>
+                      setFormData({ ...formData, mobile: e.target.value })
+                    }
+                    placeholder="Mobile number"
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500"
                   />
                 </div>

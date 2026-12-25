@@ -324,6 +324,7 @@ export default function PrescriptionPage() {
   const [viewMode, setViewMode] = useState<"list" | "info" | "pad">(
     "list"
   );
+  const [showFarmerSuggestions, setShowFarmerSuggestions] = useState(false);
   const [form, setForm] = useState<RxForm | null>(null);
   const [items, setItems] = useState<RxItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -361,7 +362,7 @@ export default function PrescriptionPage() {
     const q = search.trim().toLowerCase();
     if (!q) return true;
     const farmer = farmerById[String(rx.farmer_id)];
-    return String(farmer?.farmer_name || "")
+    return String(rx.owner_name || farmer?.farmer_name || "")
       .toLowerCase()
       .includes(q);
   });
@@ -710,13 +711,15 @@ export default function PrescriptionPage() {
       id: rx.id,
       farmer_id: rx.farmer_id != null ? String(rx.farmer_id) : "",
       shed_id: rx.shed_id != null ? String(rx.shed_id) : "",
-      owner_name: farmer
-        ? short
-          ? `${farmer.farmer_name || ""} - ${short}`
-          : farmer.farmer_name || ""
-        : "",
-      mobile: farmer?.mobile || "",
-      address: farmerAddress(farmer),
+      owner_name:
+        rx.owner_name ||
+        (farmer
+          ? short
+            ? `${farmer.farmer_name || ""} - ${short}`
+            : farmer.farmer_name || ""
+          : ""),
+      mobile: rx.mobile || farmer?.mobile || "",
+      address: rx.address || farmerAddress(farmer),
       species: rx.species || "",
       quantity: rx.quantity || "",
       prescription_date: String(rx.prescription_date || todayIso()).slice(
@@ -785,8 +788,8 @@ export default function PrescriptionPage() {
       alert("You do not have permission to create a prescription.");
       return;
     }
-    if (!form.farmer_id) {
-      alert("Please select a farmer.");
+    if (!form.owner_name.trim()) {
+      alert("Please select a farmer or type the farmer name.");
       return;
     }
     if (!form.prescription_date) {
@@ -809,8 +812,11 @@ export default function PrescriptionPage() {
     }
 
     const payload: any = {
-      farmer_id: Number(form.farmer_id),
+      farmer_id: form.farmer_id ? Number(form.farmer_id) : null,
       shed_id: form.shed_id ? Number(form.shed_id) : null,
+      owner_name: form.owner_name.trim() || null,
+      mobile: form.mobile.trim() || null,
+      address: form.address.trim() || null,
       prescription_date: form.prescription_date,
       species: form.species.trim() || null,
       quantity: form.quantity.trim() || null,
@@ -893,7 +899,7 @@ export default function PrescriptionPage() {
     const farmer = farmerById[String(rx.farmer_id)];
     if (
       !window.confirm(
-        `Delete prescription of "${farmer?.farmer_name || "farmer"}" dated ${formatDate(rx.prescription_date)}?`
+        `Delete prescription of "${rx.owner_name || farmer?.farmer_name || "farmer"}" dated ${formatDate(rx.prescription_date)}?`
       )
     )
       return;
@@ -1006,13 +1012,15 @@ export default function PrescriptionPage() {
         ? getShedShortName(farmer, sheds[shedIndex], shedIndex, sheds.length)
         : "";
     return {
-      ownerName: farmer
-        ? short
-          ? `${farmer.farmer_name || ""} - ${short}`
-          : farmer.farmer_name || ""
-        : "",
-      mobile: farmer?.mobile || "",
-      address: farmerAddress(farmer),
+      ownerName:
+        rx?.owner_name ||
+        (farmer
+          ? short
+            ? `${farmer.farmer_name || ""} - ${short}`
+            : farmer.farmer_name || ""
+          : ""),
+      mobile: rx?.mobile || farmer?.mobile || "",
+      address: rx?.address || farmerAddress(farmer),
     };
   }
 
@@ -1065,15 +1073,14 @@ export default function PrescriptionPage() {
     return (
       <div
         ref={padRef}
-        className="relative bg-white border border-slate-300 shadow-md mx-auto min-w-[660px] max-w-[820px] text-slate-900"
-        style={{ zoom: 0.75 } as any}
+        className="relative bg-white border border-slate-300 shadow-md mx-auto w-full max-w-[794px] aspect-[210/297] flex flex-col text-slate-900"
       >
         <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
           <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
             FARMER FIRST
           </span>
         </div>
-        <div className="relative">
+        <div className="relative flex-1 flex flex-col">
           {/* Header band — logo and header text centred */}
           <div className="relative bg-[#f7e3d3] px-4 py-3 text-center">
             <div className="absolute right-4 top-3 text-right text-green-700 font-extrabold text-xl leading-tight">
@@ -1101,7 +1108,7 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Farmer fields */}
-          <div className="px-4 pt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+          <div className="px-4 pt-3 grid grid-cols-2 gap-x-4 sm:gap-x-6 gap-y-2 text-[11.5px] sm:text-[13px]">
             {fieldRows.map(([label, value]) => (
               <div key={label} className="flex items-baseline gap-1">
                 <span className="font-semibold whitespace-nowrap">
@@ -1115,7 +1122,7 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Rx medicines */}
-          <div className="px-4 pt-3 pb-4 min-h-[300px]">
+          <div className="px-4 pt-3 pb-4 flex-1">
             <div className="font-serif italic font-bold text-2xl">Rx</div>
             <div className="mt-1 space-y-3">
               {padItems.map((it: any, idx: number) => {
@@ -1256,25 +1263,26 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Footer band: S/S, T/D, Advice on the left, doctor right */}
-          <div className="bg-[#f7e3d3] px-4 py-3 text-[13px]">
-            <div className="grid grid-cols-3 gap-x-5">
-              {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 3)}
-              {noteField(
-                "T/D:",
-                data.td || "",
-                "td",
-                "Tentative Diagnosis",
-                3
-              )}
+          <div className="bg-[#f7e3d3] px-4 py-3 text-[12.5px] sm:text-[13px]">
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-x-5">
+              <div className="space-y-1.5">
+                {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 2)}
+                {noteField(
+                  "T/D:",
+                  data.td || "",
+                  "td",
+                  "Tentative Diagnosis",
+                  2
+                )}
+              </div>
               {noteField(
                 "Advice:",
                 data.advice || "",
                 "advice",
                 "পরামর্শ এখানে লিখুন",
-                3
+                4
               )}
-            </div>
-            <div className="mt-2 text-right">
+              <div className="text-right self-end min-w-[150px]">
               <div className="font-bold text-[14px]">
                 {data.doctor_name || ""}
               </div>
@@ -1283,6 +1291,7 @@ export default function PrescriptionPage() {
                   {data.doctor_info}
                 </div>
               )}
+              </div>
             </div>
           </div>
 
@@ -1403,7 +1412,7 @@ export default function PrescriptionPage() {
                             {formatDate(rx.prescription_date)}
                           </td>
                           <td className="border border-slate-300 px-2 py-1.5 font-semibold">
-                            {farmer?.farmer_name || "-"}
+                            {rx.owner_name || farmer?.farmer_name || "-"}
                             {farmer?.upazila ? (
                               <span className="block text-[11px] font-normal text-slate-500">
                                 {farmer.upazila}
@@ -1479,21 +1488,74 @@ export default function PrescriptionPage() {
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>Farmer *</label>
-                <SearchableSelect
-                  value={form.farmer_id}
-                  onChange={(v: string) => applyFarmerToForm(v)}
-                  placeholder="Select Farmer"
-                  options={farmers.map((f: any) => ({
-                    value: String(f.id),
-                    label: `${f.farmer_name || "Farmer"}${
-                      f.village ? ` - ${f.village}` : ""
-                    }${f.upazila ? `, ${f.upazila}` : ""}${
-                      f.mobile ? ` (${f.mobile})` : ""
-                    }`,
-                  }))}
+              <div className="relative">
+                <label className={labelClass}>
+                  Farmer *{" "}
+                  <span className="font-normal text-slate-400">
+                    (search & select, or type manually)
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={form.owner_name}
+                  onChange={(e) => {
+                    setForm({
+                      ...form,
+                      owner_name: e.target.value,
+                      farmer_id: "",
+                      shed_id: "",
+                    });
+                    setShowFarmerSuggestions(true);
+                  }}
+                  onFocus={() => setShowFarmerSuggestions(true)}
+                  onBlur={() =>
+                    window.setTimeout(
+                      () => setShowFarmerSuggestions(false),
+                      150
+                    )
+                  }
+                  placeholder="Type farmer name to search, or write manually"
+                  className={inputClass}
                 />
+                {showFarmerSuggestions &&
+                  form.owner_name.trim() !== "" &&
+                  !form.farmer_id && (
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                      {farmers
+                        .filter((f: any) =>
+                          [f.farmer_name, f.mobile, f.village, f.upazila]
+                            .filter(Boolean)
+                            .some((v: any) =>
+                              String(v)
+                                .toLowerCase()
+                                .includes(
+                                  form.owner_name.trim().toLowerCase()
+                                )
+                            )
+                        )
+                        .slice(0, 12)
+                        .map((f: any) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              applyFarmerToForm(String(f.id));
+                              setShowFarmerSuggestions(false);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                          >
+                            <span className="block text-xs font-bold text-emerald-700">
+                              {f.farmer_name || "Farmer"}
+                            </span>
+                            <span className="block text-[11px] text-slate-500">
+                              {[f.village, f.upazila, f.mobile]
+                                .filter(Boolean)
+                                .join(" • ")}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
               </div>
               {selectedSheds.length >= 2 && (
                 <div>
@@ -1515,23 +1577,15 @@ export default function PrescriptionPage() {
                 </div>
               )}
               <div>
-                <label className={labelClass}>Owner/Farm's Name</label>
-                <input
-                  type="text"
-                  value={form.owner_name}
-                  readOnly
-                  placeholder="Auto-filled from farmer"
-                  className={inputClass + " bg-slate-50 text-slate-600"}
-                />
-              </div>
-              <div>
                 <label className={labelClass}>Mobile</label>
                 <input
                   type="text"
                   value={form.mobile}
-                  readOnly
-                  placeholder="Auto-filled from farmer"
-                  className={inputClass + " bg-slate-50 text-slate-600"}
+                  onChange={(e) =>
+                    setForm({ ...form, mobile: e.target.value })
+                  }
+                  placeholder="Mobile number"
+                  className={inputClass}
                 />
               </div>
               <div className="sm:col-span-2">
@@ -1539,9 +1593,11 @@ export default function PrescriptionPage() {
                 <input
                   type="text"
                   value={form.address}
-                  readOnly
+                  onChange={(e) =>
+                    setForm({ ...form, address: e.target.value })
+                  }
                   placeholder="Village, Union, Upazila, District"
-                  className={inputClass + " bg-slate-50 text-slate-600"}
+                  className={inputClass}
                 />
               </div>
               <div>
@@ -1606,8 +1662,10 @@ export default function PrescriptionPage() {
               </button>
               <button
                 onClick={() => {
-                  if (!form.farmer_id) {
-                    alert("Please select a farmer first.");
+                  if (!form.owner_name.trim()) {
+                    alert(
+                      "Please select a farmer or type the farmer name first."
+                    );
                     return;
                   }
                   if (!form.prescription_date) {
@@ -1682,11 +1740,12 @@ export default function PrescriptionPage() {
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-white sticky top-0 z-10">
               <h2 className="text-sm font-bold text-slate-800">
                 Prescription —{" "}
-                {farmerById[String(viewRx.farmer_id)]?.farmer_name || ""}
+                {rxFarmerDisplay(viewRx).ownerName || ""}
               </h2>
               <button
                 onClick={() => setViewRx(null)}
-                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+                className="w-8 h-8 shrink-0 rounded-full bg-red-100 hover:bg-red-200 text-red-600 font-bold text-lg leading-none"
+                title="Close"
               >
                 ×
               </button>
@@ -1837,18 +1896,20 @@ export default function PrescriptionPage() {
                   </ol>
                 </div>
 
-                <div className="grid grid-cols-3 gap-x-5 gap-y-2 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
-                  <div>
-                    <span className="font-bold">S/S:</span>{" "}
-                    <span className="whitespace-pre-wrap">
-                      {printRx.ss || ""}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-bold">T/D:</span>{" "}
-                    <span className="whitespace-pre-wrap">
-                      {printRx.td || ""}
-                    </span>
+                <div className="grid grid-cols-[1fr_1fr_auto] gap-x-5 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
+                  <div className="space-y-1.5">
+                    <div>
+                      <span className="font-bold">S/S:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.ss || ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-bold">T/D:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.td || ""}
+                      </span>
+                    </div>
                   </div>
                   <div>
                     <span className="font-bold">Advice:</span>{" "}
@@ -1856,15 +1917,16 @@ export default function PrescriptionPage() {
                       {printRx.advice || ""}
                     </span>
                   </div>
-                </div>
-
-                <div className="mt-8 text-right text-[12px]">
-                  <div className="font-bold">{printRx.doctor_name || ""}</div>
-                  {printRx.doctor_info && (
-                    <div className="whitespace-pre-wrap">
-                      {printRx.doctor_info}
+                  <div className="text-right self-end min-w-[150px]">
+                    <div className="font-bold text-[13px]">
+                      {printRx.doctor_name || ""}
                     </div>
-                  )}
+                    {printRx.doctor_info && (
+                      <div className="whitespace-pre-wrap text-[11px]">
+                        {printRx.doctor_info}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="mt-6 border-t border-dotted border-slate-500 pt-1.5 text-center text-[12px]">

@@ -469,7 +469,8 @@ export default function MedicineInfoPage() {
   function detailSection(title: string, body: any) {
     return (
       <div>
-        <div className="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded">
+        <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-100 text-emerald-900 text-xs font-bold px-2.5 py-1.5 rounded-lg">
+          <span className="w-1 h-3.5 rounded bg-emerald-500 shrink-0" />
           {title}
         </div>
         <p className="text-xs text-slate-700 whitespace-pre-wrap px-1 py-1.5 leading-relaxed min-h-[1.6em]">
@@ -642,15 +643,14 @@ export default function MedicineInfoPage() {
               <div
                 key={m.id}
                 onClick={() => openDetail(m)}
-                className="border border-slate-300 rounded-lg px-2.5 py-2 cursor-pointer hover:bg-emerald-50 hover:border-emerald-400 transition"
+                className="border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer bg-white shadow-sm hover:shadow-md hover:border-emerald-300 hover:-translate-y-px transition"
               >
                 <div className="flex items-start gap-2">
-                  <FaCapsules
-                    className="text-emerald-600 shrink-0 mt-0.5"
-                    size={15}
-                  />
+                  <span className="shrink-0 w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
+                    <FaCapsules className="text-emerald-600" size={15} />
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-800">
+                    <div className="text-[13px] font-bold text-emerald-800">
                       {m.trade_name}
                       {m.form ? (
                         <span className="font-semibold text-slate-500">
@@ -660,7 +660,7 @@ export default function MedicineInfoPage() {
                       ) : null}
                     </div>
                     {m.generic_name && (
-                      <div className="text-[11px] text-slate-600 italic">
+                      <div className="text-[11px] text-sky-700 italic">
                         {m.generic_name}
                       </div>
                     )}
@@ -668,6 +668,11 @@ export default function MedicineInfoPage() {
                       {m.company}
                       {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
                     </div>
+                    {m.price && (
+                      <div className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                        {m.price}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1 mt-1">
                       {categoryBadges(m).map((b: string) => (
                         <span
@@ -714,21 +719,35 @@ export default function MedicineInfoPage() {
       {detail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-slate-100 sticky top-0">
-              <h2 className="text-sm font-bold text-slate-800">
-                {detail.trade_name}
-                {detail.form ? ` (${detail.form})` : ""}
-              </h2>
+            <div className="flex items-start justify-between gap-3 px-4 py-3 bg-gradient-to-r from-emerald-700 to-teal-600 sticky top-0 z-10 rounded-t-xl">
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-extrabold text-white leading-tight">
+                  {detail.trade_name}
+                  {detail.form ? (
+                    <span className="ml-2 align-middle px-2 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold">
+                      {detail.form}
+                    </span>
+                  ) : null}
+                </h2>
+                <div className="text-[12px] text-emerald-50 italic mt-0.5">
+                  {detail.generic_name || ""}
+                </div>
+                <div className="text-[11px] text-emerald-100">
+                  {detail.company}
+                  {detail.strength ? ` • ${detail.strength}` : ""}
+                </div>
+              </div>
               <button
                 onClick={() => setDetailId(null)}
-                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+                className="w-9 h-9 shrink-0 rounded-full bg-white text-red-600 hover:bg-red-50 font-bold text-xl leading-none shadow"
+                title="Close"
               >
                 ×
               </button>
             </div>
             <div className="p-4 space-y-3">
               {/* Summary card */}
-              <div className="border border-slate-300 rounded-lg px-3 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+              <div className="border border-emerald-100 bg-emerald-50/60 rounded-xl px-3.5 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                 <div>
                   <span className="font-bold text-slate-500">
                     Generic Name:{" "}
@@ -783,7 +802,7 @@ export default function MedicineInfoPage() {
                 </div>
                 <div>
                   <span className="font-bold text-slate-500">Price: </span>
-                  <span className="text-slate-800">{detail.price || "-"}</span>
+                  <span className="font-bold text-emerald-700">{detail.price || "-"}</span>
                 </div>
                 <div className="flex flex-wrap gap-1 sm:col-span-2">
                   {categoryBadges(detail).map((b: string) => (
@@ -906,16 +925,24 @@ export default function MedicineInfoPage() {
       {genericDetail && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-sky-50 sticky top-0">
-              <h2 className="text-sm font-bold text-slate-800">
-                {genericDetail.name}
-                <span className="ml-2 px-1.5 py-0 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+            <div className="flex items-start justify-between gap-3 px-4 py-3 bg-gradient-to-r from-sky-700 to-cyan-600 sticky top-0 z-10 rounded-t-xl">
+              <div className="min-w-0">
+                <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold uppercase tracking-wide">
                   Generic
                 </span>
-              </h2>
+                <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight mt-1">
+                  {genericDetail.name}
+                </h2>
+                {genericDetail.therapeutic_class && (
+                  <div className="text-[12px] text-sky-100 mt-0.5">
+                    {genericDetail.therapeutic_class}
+                  </div>
+                )}
+              </div>
               <button
                 onClick={() => setGenericName(null)}
-                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+                className="w-9 h-9 shrink-0 rounded-full bg-white text-red-600 hover:bg-red-50 font-bold text-xl leading-none shadow"
+                title="Close"
               >
                 ×
               </button>
@@ -958,7 +985,8 @@ export default function MedicineInfoPage() {
                 genericDetail.storage_conditions
               )}
               <div>
-                <div className="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded">
+                <div className="flex items-center gap-2 bg-sky-50 border border-sky-100 text-sky-900 text-xs font-bold px-2.5 py-1.5 rounded-lg">
+                  <span className="w-1 h-3.5 rounded bg-sky-500 shrink-0" />
                   Available Brands ({genericBrands.length})
                 </div>
                 {genericBrands.length === 0 ? (

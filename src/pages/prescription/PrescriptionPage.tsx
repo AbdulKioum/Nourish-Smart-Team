@@ -13,8 +13,13 @@ import {
   FaEye,
   FaPlus,
   FaPrint,
+  FaSearchMinus,
+  FaSearchPlus,
   FaTrash,
 } from "react-icons/fa";
+
+const NOURISH_LOGO =
+  "data:image/png;base64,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";
 
 // Prescription — create, view and print prescriptions on the Nourish
 // pad layout. Farmer select auto-fills owner name, mobile, address,
@@ -315,7 +320,10 @@ export default function PrescriptionPage() {
   const [loadError, setLoadError] = useState("");
 
   const [search, setSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"list" | "form">("list");
+  const [viewMode, setViewMode] = useState<"list" | "info" | "pad">(
+    "list"
+  );
+  const [padZoom, setPadZoom] = useState(1);
   const [form, setForm] = useState<RxForm | null>(null);
   const [items, setItems] = useState<RxItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -608,7 +616,7 @@ export default function PrescriptionPage() {
     } else {
       setItems([blankItem()]);
     }
-    setViewMode("form");
+    setViewMode("info");
   }
 
   function applyFarmerToForm(farmerId: string) {
@@ -739,7 +747,7 @@ export default function PrescriptionPage() {
         : [blankItem()]
     );
     setViewRx(null);
-    setViewMode("form");
+    setViewMode("info");
   }
 
   function selectMedicineForItem(itemKey: number, medicine: any) {
@@ -910,6 +918,22 @@ export default function PrescriptionPage() {
     window.setTimeout(() => window.print(), 150);
   }
 
+
+  // Print the pad currently being written (before or after saving).
+  function handlePrintPad() {
+    if (!form) return;
+    setPrintRx({ ...form });
+    setPrintItems(
+      items
+        .filter((it) => it.medicine_name.trim() !== "")
+        .map((it) => ({
+          medicine_name: it.medicine_name,
+          dose_text: it.dose_text,
+        }))
+    );
+    window.setTimeout(() => window.print(), 150);
+  }
+
   function rxFarmerDisplay(rx: any) {
     const farmer = farmerById[String(rx?.farmer_id)] || null;
     const sheds = farmer ? getShedsForFarmer(farmer) : [];
@@ -962,7 +986,7 @@ export default function PrescriptionPage() {
               <FaPlus size={11} /> New Prescription
             </button>
           )}
-          {viewMode === "form" && (
+          {viewMode !== "list" && (
             <button
               onClick={() => {
                 setForm(null);
@@ -1115,10 +1139,11 @@ export default function PrescriptionPage() {
           </div>
         )}
 
-        {viewMode === "form" && form && (
+        {viewMode === "info" && form && (
           <div className="bg-white border border-slate-300 rounded-xl shadow-sm p-3.5 space-y-3">
             <h2 className="text-sm font-bold text-slate-800">
-              {form.id != null ? "Edit Prescription" : "New Prescription"}
+              {form.id != null ? "Edit Prescription" : "New Prescription"} —
+              Step 1: Farmer & Farm Info
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1236,185 +1261,6 @@ export default function PrescriptionPage() {
               </div>
             </div>
 
-            {/* Medicine items */}
-            <div>
-              <div className="text-xs font-bold text-slate-700 mb-1.5">
-                Rx — Medicines
-              </div>
-              <div className="space-y-2">
-                {items.map((it, idx) => {
-                  const q = it.search.trim().toLowerCase();
-                  const suggestions =
-                    q === ""
-                      ? []
-                      : medicines
-                          .filter((m: any) =>
-                            [m.trade_name, m.generic_name, m.company]
-                              .filter(Boolean)
-                              .some((v: any) =>
-                                String(v).toLowerCase().includes(q)
-                              )
-                          )
-                          .slice(0, 12);
-                  return (
-                    <div
-                      key={it.key}
-                      className="border border-slate-300 rounded-lg p-2.5 space-y-2"
-                    >
-                      <div className="flex items-start gap-2">
-                        <span className="text-xs font-bold text-emerald-700 pt-1.5 shrink-0">
-                          {idx + 1}.
-                        </span>
-                        <div className="relative flex-1">
-                          <input
-                            type="text"
-                            value={it.search}
-                            onChange={(e) =>
-                              updateItem(it.key, {
-                                search: e.target.value,
-                                medicine_name: e.target.value,
-                                medicine_id: "",
-                                showSuggestions: true,
-                              })
-                            }
-                            onFocus={() =>
-                              updateItem(it.key, { showSuggestions: true })
-                            }
-                            onBlur={() =>
-                              window.setTimeout(
-                                () =>
-                                  updateItem(it.key, {
-                                    showSuggestions: false,
-                                  }),
-                                150
-                              )
-                            }
-                            placeholder="Search medicine by trade / generic / company"
-                            className={inputClass}
-                          />
-                          {it.showSuggestions && suggestions.length > 0 && (
-                            <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                              {suggestions.map((m: any) => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  onClick={() =>
-                                    selectMedicineForItem(it.key, m)
-                                  }
-                                  className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
-                                >
-                                  <span className="block text-xs font-bold text-emerald-700">
-                                    {m.trade_name}
-                                    {m.form ? (
-                                      <span className="font-semibold text-slate-500">
-                                        {" "}
-                                        ({m.form})
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                  <span className="block text-[11px] text-slate-500">
-                                    {[m.generic_name, m.company]
-                                      .filter(Boolean)
-                                      .join(" • ")}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setItems((prev) =>
-                              prev.filter((x) => x.key !== it.key)
-                            )
-                          }
-                          className="px-2 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shrink-0"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      <div className="pl-6">
-                        <label className={labelClass}>Dose</label>
-                        <textarea
-                          value={it.dose_text}
-                          onChange={(e) =>
-                            updateItem(it.key, {
-                              dose_text: e.target.value,
-                            })
-                          }
-                          rows={2}
-                          placeholder="Bangla dose auto-fills when a medicine is selected"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => setItems((prev) => [...prev, blankItem()])}
-                className="mt-2 inline-flex items-center gap-1.5 border border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
-              >
-                <FaPlus size={11} /> Add Medicine
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>
-                  S/S (Signs/Symptoms)
-                </label>
-                <textarea
-                  value={form.ss}
-                  onChange={(e) => setForm({ ...form, ss: e.target.value })}
-                  rows={3}
-                  placeholder="Write signs and symptoms"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>
-                  T/D (Tentative Diagnosis)
-                </label>
-                <textarea
-                  value={form.td}
-                  onChange={(e) => setForm({ ...form, td: e.target.value })}
-                  rows={3}
-                  placeholder="Write tentative diagnosis"
-                  className={inputClass}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className={labelClass}>Advice</label>
-                <textarea
-                  value={form.advice}
-                  onChange={(e) =>
-                    setForm({ ...form, advice: e.target.value })
-                  }
-                  rows={3}
-                  placeholder="Write advice (Bangla is fine — the farmer reads this)"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            {/* Doctor block preview */}
-            <div className="border border-slate-300 rounded-lg px-3 py-2.5 text-right">
-              <div className="text-[11px] font-bold text-slate-400 text-left">
-                Doctor
-              </div>
-              <div className="text-xs font-bold text-slate-800">
-                {form.doctor_name || "-"}
-              </div>
-              {form.doctor_info && (
-                <div className="text-[11px] text-slate-600 whitespace-pre-wrap">
-                  {form.doctor_info}
-                </div>
-              )}
-            </div>
-
             <div className="flex items-center justify-end gap-2">
               <button
                 onClick={() => {
@@ -1427,12 +1273,327 @@ export default function PrescriptionPage() {
                 Cancel
               </button>
               <button
-                onClick={handleSave}
-                disabled={saving}
-                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-1.5 rounded text-xs font-semibold"
+                onClick={() => {
+                  if (!form.farmer_id) {
+                    alert("Please select a farmer first.");
+                    return;
+                  }
+                  if (!form.prescription_date) {
+                    alert("Please select the prescription date.");
+                    return;
+                  }
+                  setViewMode("pad");
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded text-xs font-semibold"
               >
-                {saving ? "Saving..." : "Save Prescription"}
+                Process to Prescription →
               </button>
+            </div>
+          </div>
+        )}
+
+        {viewMode === "pad" && form && (
+          <div className="space-y-2">
+            {/* Pad toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                onClick={() => setViewMode("info")}
+                className="inline-flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+              >
+                <FaArrowLeft size={11} /> Back to Info
+              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() =>
+                    setPadZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))
+                  }
+                  className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+                  title="Zoom out"
+                >
+                  <FaSearchMinus size={11} />
+                </button>
+                <span className="text-xs font-bold text-slate-600 w-11 text-center">
+                  {Math.round(padZoom * 100)}%
+                </span>
+                <button
+                  onClick={() =>
+                    setPadZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))
+                  }
+                  className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
+                  title="Zoom in"
+                >
+                  <FaSearchPlus size={11} />
+                </button>
+                <button
+                  onClick={handlePrintPad}
+                  className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  <FaPrint size={11} /> Print
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-1.5 rounded-lg text-xs font-semibold"
+                >
+                  {saving ? "Saving..." : "Save Prescription"}
+                </button>
+              </div>
+            </div>
+
+            {/* The pad — same layout as the printed Nourish sample */}
+            <div className="overflow-x-auto pb-2">
+              <div
+                className="relative bg-white border border-slate-300 shadow-md mx-auto min-w-[660px] max-w-[820px] text-slate-900"
+                style={{ zoom: padZoom } as any}
+              >
+                <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                  <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
+                    FARMER FIRST
+                  </span>
+                </div>
+
+                <div className="relative">
+                  {/* Header band */}
+                  <div className="bg-[#f7e3d3] px-4 py-3 flex items-start justify-between gap-4">
+                    <div>
+                      <img
+                        src={NOURISH_LOGO}
+                        alt="NOURISH"
+                        className="h-11 w-auto"
+                      />
+                      <div className="text-[11px] leading-snug mt-1">
+                        House: 39, Sonargaon Janapath Road, Sector: 07,
+                        Uttara, Dhaka-1230, Bangladesh
+                        <br />
+                        Tel: +88 02 41090523-27, +88 02 41020301&nbsp;
+                        E-mail: info@nourish-poultry.com
+                        <br />
+                        Web: www.nourish-poultry.com
+                      </div>
+                      <div className="mt-1.5 inline-block bg-slate-800 text-white text-[11px] font-bold rounded-full px-2.5 py-0.5">
+                        Customer Care Hotline: 096 39 525252
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 text-green-700 font-extrabold text-xl leading-tight">
+                      FARMER
+                      <br />
+                      FIRST
+                    </div>
+                  </div>
+
+                  {/* Farmer fields, filled from Step 1 */}
+                  <div className="px-4 pt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+                    {(
+                      [
+                        ["Owner/Farm's Name:", form.owner_name],
+                        ["Date:", formatDate(form.prescription_date)],
+                        ["Address:", form.address],
+                        ["Mobile:", form.mobile],
+                        ["Species:", form.species],
+                        ["Age/Avg.wt:", form.age_avg_wt],
+                        ["Quantity:", form.quantity],
+                      ] as [string, string][]
+                    ).map(([label, value]) => (
+                      <div key={label} className="flex items-baseline gap-1">
+                        <span className="font-semibold whitespace-nowrap">
+                          {label}
+                        </span>
+                        <span className="flex-1 border-b border-dotted border-slate-500 px-1 min-h-[1.15em] font-medium">
+                          {value || ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Rx — write medicines on the pad */}
+                  <div className="px-4 pt-3 pb-4 min-h-[320px]">
+                    <div className="font-serif italic font-bold text-2xl">
+                      Rx
+                    </div>
+                    <div className="mt-1 space-y-3">
+                      {items.map((it, idx) => {
+                        const q = it.search.trim().toLowerCase();
+                        const suggestions =
+                          q === ""
+                            ? []
+                            : medicines
+                                .filter((m: any) =>
+                                  [m.trade_name, m.generic_name, m.company]
+                                    .filter(Boolean)
+                                    .some((v: any) =>
+                                      String(v).toLowerCase().includes(q)
+                                    )
+                                )
+                                .slice(0, 12);
+                        return (
+                          <div key={it.key}>
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="font-bold text-[15px] shrink-0">
+                                #{idx + 1}.
+                              </span>
+                              <div className="relative flex-1">
+                                <input
+                                  type="text"
+                                  value={it.search}
+                                  onChange={(e) =>
+                                    updateItem(it.key, {
+                                      search: e.target.value,
+                                      medicine_name: e.target.value,
+                                      medicine_id: "",
+                                      showSuggestions: true,
+                                    })
+                                  }
+                                  onFocus={() =>
+                                    updateItem(it.key, {
+                                      showSuggestions: true,
+                                    })
+                                  }
+                                  onBlur={() =>
+                                    window.setTimeout(
+                                      () =>
+                                        updateItem(it.key, {
+                                          showSuggestions: false,
+                                        }),
+                                      150
+                                    )
+                                  }
+                                  placeholder="Medicine name — type to search"
+                                  className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                                />
+                                {it.showSuggestions &&
+                                  suggestions.length > 0 && (
+                                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                      {suggestions.map((m: any) => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() =>
+                                            selectMedicineForItem(it.key, m)
+                                          }
+                                          className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                                        >
+                                          <span className="block text-xs font-bold text-emerald-700">
+                                            {m.trade_name}
+                                            {m.form ? (
+                                              <span className="font-semibold text-slate-500">
+                                                {" "}
+                                                ({m.form})
+                                              </span>
+                                            ) : null}
+                                          </span>
+                                          <span className="block text-[11px] text-slate-500">
+                                            {[m.generic_name, m.company]
+                                              .filter(Boolean)
+                                              .join(" • ")}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItems((prev) =>
+                                    prev.filter((x) => x.key !== it.key)
+                                  )
+                                }
+                                className="text-red-500 hover:text-red-700 text-base leading-none px-1 shrink-0"
+                                title="Remove this medicine"
+                              >
+                                ×
+                              </button>
+                            </div>
+                            <textarea
+                              value={it.dose_text}
+                              onChange={(e) =>
+                                updateItem(it.key, {
+                                  dose_text: e.target.value,
+                                })
+                              }
+                              rows={2}
+                              placeholder="ডোজ এখানে লিখুন (ওষুধ সিলেক্ট করলে অটো বসবে)"
+                              className="w-full bg-transparent outline-none resize-none pl-9 pr-1 py-0.5 text-[14px] leading-snug placeholder:text-slate-400"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItems((prev) => [...prev, blankItem()]);
+                        setPadZoom((z) => Math.max(z, 1.25));
+                      }}
+                      className="mt-2 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                    >
+                      <FaPlus size={11} /> Add Medicine
+                    </button>
+                  </div>
+
+                  {/* Footer band: S/S, T/D, Advice + doctor */}
+                  <div className="bg-[#f7e3d3] px-4 py-3 grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-[13px]">
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex items-start gap-1.5">
+                        <span className="font-bold whitespace-nowrap pt-0.5">
+                          S/S:
+                        </span>
+                        <textarea
+                          value={form.ss}
+                          onChange={(e) =>
+                            setForm({ ...form, ss: e.target.value })
+                          }
+                          rows={2}
+                          placeholder="Signs/Symptoms"
+                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
+                        />
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <span className="font-bold whitespace-nowrap pt-0.5">
+                          T/D:
+                        </span>
+                        <textarea
+                          value={form.td}
+                          onChange={(e) =>
+                            setForm({ ...form, td: e.target.value })
+                          }
+                          rows={2}
+                          placeholder="Tentative Diagnosis"
+                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
+                        />
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <span className="font-bold whitespace-nowrap pt-0.5">
+                          Advice:
+                        </span>
+                        <textarea
+                          value={form.advice}
+                          onChange={(e) =>
+                            setForm({ ...form, advice: e.target.value })
+                          }
+                          rows={3}
+                          placeholder="পরামর্শ এখানে লিখুন"
+                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="text-right self-end shrink-0">
+                      <div className="font-bold text-[14px]">
+                        {form.doctor_name || ""}
+                      </div>
+                      {form.doctor_info && (
+                        <div className="text-[11.5px] leading-snug whitespace-pre-wrap">
+                          {form.doctor_info}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-dotted border-slate-500 py-1.5 text-center text-[12.5px]">
+                    * পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে নিয়ে আসবেন
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1611,10 +1772,10 @@ export default function PrescriptionPage() {
             );
             return (
               <div className="p-2">
-                <div className="flex items-start justify-between gap-4 border-b-2 border-slate-700 pb-2">
+                <div className="flex items-start justify-between gap-4 bg-[#f7e3d3] px-3 py-2.5">
                   <div>
                     <img
-                      src="data:image/png;base64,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"
+                      src={NOURISH_LOGO}
                       alt="NOURISH"
                       className="h-12 w-auto"
                     />
@@ -1670,7 +1831,7 @@ export default function PrescriptionPage() {
                   </ol>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-6 gap-y-2 mt-3 text-[12px]">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-2 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
                   <div>
                     <span className="font-bold">S/S:</span>{" "}
                     <span className="whitespace-pre-wrap">
@@ -1716,6 +1877,8 @@ export default function PrescriptionPage() {
           #rx-print, #rx-print * { visibility: visible; }
           #rx-print {
             display: block !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
             position: absolute;
             left: 0;
             top: 0;

@@ -11,6 +11,8 @@ import {
   FaFish,
   FaPaw,
   FaStethoscope,
+  FaCapsules,
+  FaFileMedical,
 } from "react-icons/fa";
 import { GiChicken, GiRooster } from "react-icons/gi";
 
@@ -397,6 +399,24 @@ export default function Dashboard() {
       glow: "shadow-emerald-300/30",
       textColor: "text-emerald-900",
     },
+    {
+      title: "Medicine Info",
+      path: "/medicine-info",
+      icon: <FaCapsules className="text-sky-600 text-2xl sm:text-3xl" />,
+      bg: "from-sky-100 to-sky-200",
+      edge: "border-b-sky-300",
+      glow: "shadow-sky-300/30",
+      textColor: "text-sky-900",
+    },
+    {
+      title: "Prescription",
+      path: "/prescriptions",
+      icon: <FaFileMedical className="text-pink-600 text-2xl sm:text-3xl" />,
+      bg: "from-pink-100 to-pink-200",
+      edge: "border-b-pink-300",
+      glow: "shadow-pink-300/30",
+      textColor: "text-pink-900",
+    },
   ];
 
   // One card for the uniform grid — soft 3D style: light gradient
@@ -419,7 +439,7 @@ export default function Dashboard() {
       </>
     );
     const cls = `rounded-2xl bg-gradient-to-br ${card.bg} border-b-4 ${card.edge} shadow-lg ${card.glow} p-3 sm:p-5 transition transform hover:-translate-y-1 hover:shadow-xl active:translate-y-0 active:border-b-2 flex flex-col sm:flex-row items-center sm:items-center gap-2 sm:gap-4 text-center sm:text-left ${
-      wide ? "col-span-2 " : ""
+      wide ? "col-span-2 sm:col-span-4 " : ""
     }`;
     if (card.action) {
       return (

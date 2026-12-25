@@ -288,6 +288,89 @@ const EMPTY_PROFILE: DoctorProfile = {
   mobile: "",
 };
 
+// The pad is a fixed A4 sheet (794 x 1123 px). On smaller screens
+// the whole sheet scales down proportionally, so it always looks
+// exactly like an A4 page — never stretched longer. Pinch with two
+// fingers (or the +/- buttons) to zoom in while writing.
+function PadScaler({ children }: { children: any }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [fitScale, setFitScale] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const update = () => setFitScale(Math.min(1, el.clientWidth / 794));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const scale = fitScale * zoom;
+  const touchDist = (t: any) =>
+    Math.hypot(
+      t[0].clientX - t[1].clientX,
+      t[0].clientY - t[1].clientY
+    );
+  return (
+    <div ref={wrapRef} className="relative w-full">
+      <div className="absolute right-2 top-2 z-20 flex gap-1">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
+          className="w-8 h-8 rounded-full bg-slate-800/80 text-white font-bold text-base leading-none shadow"
+          title="Zoom out"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
+          className="w-8 h-8 rounded-full bg-slate-800/80 text-white font-bold text-base leading-none shadow"
+          title="Zoom in"
+        >
+          +
+        </button>
+      </div>
+      <div
+        className="overflow-auto max-h-[82dvh] rounded"
+        style={{ touchAction: zoom > 1 ? "pan-x pan-y" : "auto" }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            pinchRef.current = { dist: touchDist(e.touches), zoom };
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && pinchRef.current) {
+            const ratio = touchDist(e.touches) / pinchRef.current.dist;
+            setZoom(
+              Math.min(3, Math.max(1, pinchRef.current.zoom * ratio))
+            );
+          }
+        }}
+        onTouchEnd={() => {
+          pinchRef.current = null;
+        }}
+      >
+        <div
+          className="mx-auto overflow-hidden"
+          style={{ width: 794 * scale, height: 1123 * scale }}
+        >
+          <div
+            style={{
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
 export default function PrescriptionPage() {
   const { role } = useAuth();
   const [searchParams] = useSearchParams();
@@ -1034,88 +1117,6 @@ export default function PrescriptionPage() {
     "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-white text-[11px] font-bold shadow-sm transition";
 
 
-
-  // The pad is a fixed A4 sheet (794 x 1123 px). On smaller screens
-  // the whole sheet scales down proportionally, so it always looks
-  // exactly like an A4 page — never stretched longer. Pinch with two
-  // fingers (or the +/- buttons) to zoom in while writing.
-  function PadScaler({ children }: { children: any }) {
-    const wrapRef = useRef<HTMLDivElement | null>(null);
-    const [fitScale, setFitScale] = useState(1);
-    const [zoom, setZoom] = useState(1);
-    const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
-    useEffect(() => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const update = () => setFitScale(Math.min(1, el.clientWidth / 794));
-      update();
-      const ro = new ResizeObserver(update);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }, []);
-    const scale = fitScale * zoom;
-    const touchDist = (t: any) =>
-      Math.hypot(
-        t[0].clientX - t[1].clientX,
-        t[0].clientY - t[1].clientY
-      );
-    return (
-      <div ref={wrapRef} className="relative w-full">
-        <div className="absolute right-2 top-2 z-20 flex gap-1">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
-            className="w-8 h-8 rounded-full bg-slate-800/80 text-white font-bold text-base leading-none shadow"
-            title="Zoom out"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
-            className="w-8 h-8 rounded-full bg-slate-800/80 text-white font-bold text-base leading-none shadow"
-            title="Zoom in"
-          >
-            +
-          </button>
-        </div>
-        <div
-          className="overflow-auto max-h-[82dvh] rounded"
-          style={{ touchAction: zoom > 1 ? "pan-x pan-y" : "auto" }}
-          onTouchStart={(e) => {
-            if (e.touches.length === 2) {
-              pinchRef.current = { dist: touchDist(e.touches), zoom };
-            }
-          }}
-          onTouchMove={(e) => {
-            if (e.touches.length === 2 && pinchRef.current) {
-              const ratio = touchDist(e.touches) / pinchRef.current.dist;
-              setZoom(
-                Math.min(3, Math.max(1, pinchRef.current.zoom * ratio))
-              );
-            }
-          }}
-          onTouchEnd={() => {
-            pinchRef.current = null;
-          }}
-        >
-          <div
-            className="mx-auto overflow-hidden"
-            style={{ width: 794 * scale, height: 1123 * scale }}
-          >
-            <div
-              style={{
-                transform: `scale(${scale})`,
-                transformOrigin: "top left",
-              }}
-            >
-              {children}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   // The prescription pad itself, same layout as the printed Nourish
   // sample. Editable while writing; read-only in View. Fixed at the

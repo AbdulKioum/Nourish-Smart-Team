@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { supabase } from "../../lib/supabase";
+import { supabase, rawSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import SearchableSelect from "../../components/common/SearchableSelect";
 import {
@@ -444,7 +444,7 @@ export default function PrescriptionPage() {
       supabase.from("farmers").select("*").order("farmer_name"),
       supabase.from("farmer_sheds").select("*"),
       supabase.from("medicines").select("*").order("trade_name"),
-      supabase
+      rawSupabase
         .from("prescriptions")
         .select("*")
         .order("prescription_date", { ascending: false }),
@@ -662,7 +662,7 @@ export default function PrescriptionPage() {
   }
 
   async function loadItems(prescriptionId: any): Promise<any[]> {
-    const { data, error } = await supabase
+    const { data, error } = await rawSupabase
       .from("prescription_items")
       .select("*")
       .eq("prescription_id", prescriptionId)
@@ -767,6 +767,12 @@ export default function PrescriptionPage() {
 
   async function handleSave() {
     if (saving || !form) return;
+    if (!navigator.onLine) {
+      alert(
+        "You are offline. Prescriptions need internet to save - please try again when you are online."
+      );
+      return;
+    }
     if (!canCreate) {
       alert("You do not have permission to create a prescription.");
       return;
@@ -816,7 +822,7 @@ export default function PrescriptionPage() {
         // Legacy rule: editing an old row with no creator stamps the
         // editor as creator.
         if (!form.created_by) payload.created_by = currentUserId || null;
-        const { data, error } = await supabase
+        const { data, error } = await rawSupabase
           .from("prescriptions")
           .update(payload)
           .eq("id", form.id)
@@ -828,13 +834,13 @@ export default function PrescriptionPage() {
             String(rx.id) === String(form.id) ? data : rx
           )
         );
-        const { error: deleteError } = await supabase
+        const { error: deleteError } = await rawSupabase
           .from("prescription_items")
           .delete()
           .eq("prescription_id", form.id);
         if (deleteError) throw deleteError;
       } else {
-        const { data, error } = await supabase
+        const { data, error } = await rawSupabase
           .from("prescriptions")
           .insert([{ ...payload, created_by: currentUserId || null }])
           .select()
@@ -851,7 +857,7 @@ export default function PrescriptionPage() {
         medicine_name: it.medicine_name.trim(),
         dose_text: it.dose_text.trim() || null,
       }));
-      const { error: itemError } = await supabase
+      const { error: itemError } = await rawSupabase
         .from("prescription_items")
         .insert(itemRows);
       if (itemError) {
@@ -883,7 +889,7 @@ export default function PrescriptionPage() {
       )
     )
       return;
-    const { error } = await supabase
+    const { error } = await rawSupabase
       .from("prescriptions")
       .delete()
       .eq("id", rx.id);

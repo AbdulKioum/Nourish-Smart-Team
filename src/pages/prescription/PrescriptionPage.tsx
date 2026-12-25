@@ -1031,6 +1031,42 @@ export default function PrescriptionPage() {
     "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-white text-[11px] font-bold shadow-sm transition";
 
 
+
+  // The pad is a fixed A4 sheet (794 x 1123 px). On smaller screens
+  // the whole sheet scales down proportionally, so it always looks
+  // exactly like an A4 page — never stretched longer.
+  function PadScaler({ children }: { children: any }) {
+    const wrapRef = useRef<HTMLDivElement | null>(null);
+    const [scale, setScale] = useState(1);
+    useEffect(() => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const update = () =>
+        setScale(Math.min(1, el.clientWidth / 794));
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, []);
+    return (
+      <div ref={wrapRef} className="w-full">
+        <div
+          className="mx-auto overflow-hidden"
+          style={{ width: 794 * scale, height: 1123 * scale }}
+        >
+          <div
+            style={{
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // The prescription pad itself, same layout as the printed Nourish
   // sample. Editable while writing; read-only in View. Fixed at the
   // 75% scale Abdul settled on.
@@ -1071,9 +1107,10 @@ export default function PrescriptionPage() {
       </div>
     );
     return (
+      <PadScaler>
       <div
         ref={padRef}
-        className="relative bg-white border border-slate-300 shadow-md mx-auto w-full max-w-[794px] aspect-[210/297] flex flex-col text-slate-900"
+        className="relative bg-white border border-slate-300 shadow-md w-[794px] h-[1123px] flex flex-col text-slate-900"
       >
         <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
           <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
@@ -1082,7 +1119,7 @@ export default function PrescriptionPage() {
         </div>
         <div className="relative flex-1 flex flex-col">
           {/* Header band — logo and header text centred */}
-          <div className="relative bg-[#f7e3d3] px-4 py-3 text-center">
+          <div className="relative bg-[#f7e3d3] px-6 py-4 text-center">
             <div className="absolute right-4 top-3 text-right text-green-700 font-extrabold text-xl leading-tight">
               FARMER
               <br />
@@ -1108,7 +1145,7 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Farmer fields */}
-          <div className="px-4 pt-3 grid grid-cols-2 gap-x-4 sm:gap-x-6 gap-y-2 text-[11.5px] sm:text-[13px]">
+          <div className="px-6 pt-4 grid grid-cols-2 gap-x-8 gap-y-2.5 text-[14px]">
             {fieldRows.map(([label, value]) => (
               <div key={label} className="flex items-baseline gap-1">
                 <span className="font-semibold whitespace-nowrap">
@@ -1122,7 +1159,7 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Rx medicines */}
-          <div className="px-4 pt-3 pb-4 flex-1">
+          <div className="px-6 pt-4 pb-4 flex-1">
             <div className="font-serif italic font-bold text-2xl">Rx</div>
             <div className="mt-1 space-y-3">
               {padItems.map((it: any, idx: number) => {
@@ -1263,7 +1300,7 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Footer band: S/S, T/D, Advice on the left, doctor right */}
-          <div className="bg-[#f7e3d3] px-4 py-3 text-[12.5px] sm:text-[13px]">
+          <div className="bg-[#f7e3d3] px-6 py-4 text-[14px]">
             <div className="grid grid-cols-[1fr_1fr_auto] gap-x-5">
               <div className="space-y-1.5">
                 {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 2)}
@@ -1300,6 +1337,7 @@ export default function PrescriptionPage() {
           </div>
         </div>
       </div>
+      </PadScaler>
     );
   }
 
@@ -1726,17 +1764,15 @@ export default function PrescriptionPage() {
                 </button>
               </div>
             </div>
-            <div className="overflow-x-auto pb-2">
-              {renderPad(form, items, true)}
-            </div>
+            {renderPad(form, items, true)}
           </div>
         )}
       </div>
 
       {/* View modal — the pad itself, like the physical prescription */}
       {viewRx && (
-        <div className="rx-screen fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-slate-100 rounded-xl shadow-xl w-full max-w-3xl max-h-[94vh] overflow-y-auto">
+        <div className="rx-screen fixed inset-0 z-50 h-[100dvh] flex items-start sm:items-center justify-center bg-black/50 p-3 pt-4 sm:pt-3">
+          <div className="bg-slate-100 rounded-xl shadow-xl w-full max-w-3xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-white sticky top-0 z-10">
               <h2 className="text-sm font-bold text-slate-800">
                 Prescription —{" "}
@@ -1756,8 +1792,7 @@ export default function PrescriptionPage() {
                   Loading...
                 </div>
               ) : (
-                <div className="overflow-x-auto pb-1">
-                  {renderPad(
+                renderPad(
                     {
                       ...viewRx,
                       owner_name: rxFarmerDisplay(viewRx).ownerName,
@@ -1766,8 +1801,7 @@ export default function PrescriptionPage() {
                     },
                     viewItems,
                     false
-                  )}
-                </div>
+                  )
               )}
               <div className="flex flex-wrap justify-end gap-2">
                 <button

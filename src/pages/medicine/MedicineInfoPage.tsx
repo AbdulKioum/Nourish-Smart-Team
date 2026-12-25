@@ -717,8 +717,8 @@ export default function MedicineInfoPage() {
 
       {/* Detail modal */}
       {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 h-[100dvh] flex items-start sm:items-center justify-center bg-black/50 p-3 pt-4 sm:pt-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 px-4 py-3 bg-gradient-to-r from-emerald-700 to-teal-600 sticky top-0 z-10 rounded-t-xl">
               <div className="min-w-0">
                 <h2 className="text-lg sm:text-xl font-extrabold text-white leading-tight">
@@ -923,8 +923,8 @@ export default function MedicineInfoPage() {
 
       {/* Generic detail modal (Medex-style generic page) */}
       {genericDetail && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[60] h-[100dvh] flex items-start sm:items-center justify-center bg-black/50 p-3 pt-4 sm:pt-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 px-4 py-3 bg-gradient-to-r from-sky-700 to-cyan-600 sticky top-0 z-10 rounded-t-xl">
               <div className="min-w-0">
                 <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold uppercase tracking-wide">
@@ -1024,8 +1024,8 @@ export default function MedicineInfoPage() {
 
       {/* Add / Edit modal (manager / super admin only) */}
       {showForm && canManage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 h-[100dvh] flex items-start sm:items-center justify-center bg-black/50 p-3 pt-4 sm:pt-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-slate-100 sticky top-0">
               <h2 className="text-sm font-bold text-slate-800">
                 {editingId != null ? "Edit Medicine" : "Add Medicine"}

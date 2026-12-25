@@ -1127,6 +1127,11 @@ export default function PrescriptionPage() {
               FIRST
             </div>
             <div className="flex-1 text-center">
+              <img
+                src={NOURISH_LOGO}
+                alt="NOURISH"
+                className="h-12 w-auto mx-auto mb-1"
+              />
               <div className="text-[11.5px] leading-snug">
                 House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
                 Dhaka-1230, Bangladesh
@@ -1140,11 +1145,7 @@ export default function PrescriptionPage() {
                 Customer Care Hotline: 096 39 525252
               </div>
             </div>
-            <img
-              src={NOURISH_LOGO}
-              alt="NOURISH"
-              className="h-12 w-auto shrink-0"
-            />
+            <div className="w-[110px] shrink-0" />
           </div>
 
           {/* Body: peach LEFT sidebar with S/S, T/D, Advice like the
@@ -1887,6 +1888,11 @@ export default function PrescriptionPage() {
                     FIRST
                   </div>
                   <div className="flex-1 text-center">
+                    <img
+                      src={NOURISH_LOGO}
+                      alt="NOURISH"
+                      className="h-12 w-auto mx-auto mb-1"
+                    />
                     <div className="text-[11px] leading-snug">
                       House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
                       Dhaka-1230, Bangladesh
@@ -1900,11 +1906,7 @@ export default function PrescriptionPage() {
                       Customer Care Hotline: 096 39 525252
                     </div>
                   </div>
-                  <img
-                    src={NOURISH_LOGO}
-                    alt="NOURISH"
-                    className="h-12 w-auto shrink-0"
-                  />
+                  <div className="w-[100px] shrink-0" />
                 </div>
 
                 <div className="flex">

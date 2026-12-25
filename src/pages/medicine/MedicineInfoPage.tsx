@@ -26,6 +26,7 @@ let cachedPageState: {
   initialized: boolean;
   userId: string;
   medicines: any[];
+  generics?: any[];
 } | null = null;
 
 const CATEGORY_FILTERS = ["All", "Poultry", "Cattle", "Fish", "Vaccine"];
@@ -123,6 +124,10 @@ export default function MedicineInfoPage() {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [companyFilter, setCompanyFilter] = useState("");
 
+  const [generics, setGenerics] = useState<any[]>(
+    cachedPageState?.generics || []
+  );
+  const [genericName, setGenericName] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<any>(null);
   const [showAlternate, setShowAlternate] = useState(false);
 
@@ -159,6 +164,35 @@ export default function MedicineInfoPage() {
     detailId != null
       ? medicines.find((m: any) => String(m.id) === String(detailId)) || null
       : null;
+
+  const matchingGenerics =
+    search.trim() === ""
+      ? []
+      : generics
+          .filter((g: any) =>
+            String(g.name || "")
+              .toLowerCase()
+              .includes(search.trim().toLowerCase())
+          )
+          .slice(0, 8);
+
+  const genericDetail =
+    genericName != null
+      ? generics.find(
+          (g: any) =>
+            String(g.name || "").trim().toLowerCase() ===
+            genericName.trim().toLowerCase()
+        ) || { name: genericName }
+      : null;
+
+  const genericBrands =
+    genericName != null
+      ? medicines.filter(
+          (m: any) =>
+            String(m.generic_name || "").trim().toLowerCase() ===
+            genericName.trim().toLowerCase()
+        )
+      : [];
 
   const alternateBrands =
     detail && detail.generic_name
@@ -198,7 +232,18 @@ export default function MedicineInfoPage() {
     const list = data || [];
     setLoadError("");
     setMedicines(list);
-    cachedPageState = { initialized: true, userId: uId, medicines: list };
+    const { data: genericData } = await supabase
+      .from("generics")
+      .select("*")
+      .order("name");
+    const genericList = genericData || [];
+    setGenerics(genericList);
+    cachedPageState = {
+      initialized: true,
+      userId: uId,
+      medicines: list,
+      generics: genericList,
+    };
   }
 
   // Mount: validate the session user against the cache — if the user
@@ -484,8 +529,40 @@ export default function MedicineInfoPage() {
             placeholder="Search by trade name, generic name or company"
             className="w-full rounded-lg border border-slate-300 pl-8 pr-2.5 py-2 text-xs outline-none focus:border-emerald-500"
           />
-          {showSuggestions && suggestions.length > 0 && (
+          {showSuggestions &&
+            (suggestions.length > 0 || matchingGenerics.length > 0) && (
             <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-72 overflow-y-auto">
+              {matchingGenerics.length > 0 && (
+                <>
+                  <div className="px-2.5 py-1 bg-sky-50 text-[10px] font-bold text-sky-800 uppercase tracking-wide">
+                    Generics
+                  </div>
+                  {matchingGenerics.map((g: any) => (
+                    <button
+                      key={g.id ?? g.name}
+                      type="button"
+                      onClick={() => {
+                        setGenericName(g.name);
+                        setShowSuggestions(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 hover:bg-sky-50 border-b border-slate-100"
+                    >
+                      <span className="block text-xs font-bold text-sky-700">
+                        {g.name}
+                      </span>
+                      <span className="block text-[11px] text-slate-500">
+                        Generic details
+                        {g.therapeutic_class
+                          ? ` • ${g.therapeutic_class}`
+                          : ""}
+                      </span>
+                    </button>
+                  ))}
+                  <div className="px-2.5 py-1 bg-emerald-50 text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
+                    Medicines
+                  </div>
+                </>
+              )}
               {suggestions.map((m: any) => (
                 <button
                   key={m.id}
@@ -656,9 +733,17 @@ export default function MedicineInfoPage() {
                   <span className="font-bold text-slate-500">
                     Generic Name:{" "}
                   </span>
-                  <span className="text-slate-800">
-                    {detail.generic_name || "-"}
-                  </span>
+                  {detail.generic_name ? (
+                    <button
+                      type="button"
+                      onClick={() => setGenericName(detail.generic_name)}
+                      className="text-sky-700 font-semibold hover:underline text-left"
+                    >
+                      {detail.generic_name}
+                    </button>
+                  ) : (
+                    <span className="text-slate-800">-</span>
+                  )}
                 </div>
                 <div>
                   <span className="font-bold text-slate-500">Form: </span>
@@ -811,6 +896,99 @@ export default function MedicineInfoPage() {
                 "Storage Conditions",
                 detail.storage_conditions
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* Generic detail modal (Medex-style generic page) */}
+      {genericDetail && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-sky-50 sticky top-0">
+              <h2 className="text-sm font-bold text-slate-800">
+                {genericDetail.name}
+                <span className="ml-2 px-1.5 py-0 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                  Generic
+                </span>
+              </h2>
+              <button
+                onClick={() => setGenericName(null)}
+                className="text-slate-500 hover:text-slate-800 text-lg leading-none px-1"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="border border-slate-300 rounded-lg px-3 py-2.5 text-xs">
+                <span className="font-bold text-slate-500">
+                  Therapeutic Class:{" "}
+                </span>
+                <span className="text-slate-800">
+                  {genericDetail.therapeutic_class || "-"}
+                </span>
+              </div>
+              {detailSection("Indications", genericDetail.indications)}
+              {detailSection("Pharmacology", genericDetail.pharmacology)}
+              {detailSection(
+                "Dosage & Administration",
+                genericDetail.dosage
+              )}
+              {detailSection("Interaction", genericDetail.interaction)}
+              {detailSection(
+                "Contraindications",
+                genericDetail.contraindications
+              )}
+              {detailSection("Side Effects", genericDetail.side_effects)}
+              {detailSection(
+                "Pregnancy & Lactation",
+                genericDetail.pregnancy_lactation
+              )}
+              {detailSection(
+                "Precautions & Warnings",
+                genericDetail.precautions
+              )}
+              {detailSection(
+                "Overdose Effects",
+                genericDetail.overdose_effects
+              )}
+              {detailSection(
+                "Storage Conditions",
+                genericDetail.storage_conditions
+              )}
+              <div>
+                <div className="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded">
+                  Available Brands ({genericBrands.length})
+                </div>
+                {genericBrands.length === 0 ? (
+                  <div className="px-2.5 py-2 text-xs text-slate-500">
+                    No brand found for this generic.
+                  </div>
+                ) : (
+                  genericBrands.map((m: any) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setGenericName(null);
+                        openDetail(m);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 hover:bg-emerald-50"
+                    >
+                      <span className="block text-xs font-bold text-emerald-700">
+                        {m.trade_name}
+                        {m.form ? ` (${m.form})` : ""}
+                      </span>
+                      <span className="block text-[11px] text-slate-500">
+                        {m.company}
+                        {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
+                        {m.price ? ` • ${m.price}` : ""}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

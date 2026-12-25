@@ -6100,6 +6100,11 @@ ${currentUserProfile.region}`;
                         : row.shedDisplayName || farmer.farmer_name || "N/A";
                       const isFocused =
                         isBatch && focusVisitId === String(visit.id);
+                      // Landing from FarmersPage Visit: highlight this
+                      // farmer's row(s) in a light colour.
+                      const isFarmerFocused =
+                        focusFarmerId != null &&
+                        String(farmer.id) === String(focusFarmerId);
                       // Pulsing ring on the Take Report button, only for
                       // notification Sold landings (focusMode after_sale).
                       // Report landings ring the History button instead.
@@ -6135,7 +6140,11 @@ ${currentUserProfile.region}`;
                           data-farmer-id={farmer.id}
                           id={isBatch ? `visit-row-${visit.id}` : undefined}
                           className={`hover:bg-slate-50 leading-tight ${
-                            isFocused ? "bg-yellow-50" : ""
+                            isFarmerFocused
+                              ? "bg-amber-100"
+                              : isFocused
+                              ? "bg-yellow-50"
+                              : ""
                           }`}
                         >
                           {/* 1. SL. */}

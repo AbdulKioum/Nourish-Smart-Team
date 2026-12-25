@@ -34,6 +34,7 @@ export const SYNC_TABLES = [
   "districts",
   "bazars",
   "medicines",
+  "generics",
 ];
 
 export interface SyncMutation {

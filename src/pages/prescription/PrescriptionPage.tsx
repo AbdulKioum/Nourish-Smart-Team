@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { toJpeg, toBlob } from "html-to-image";
 import { supabase, rawSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import SearchableSelect from "../../components/common/SearchableSelect";
@@ -13,8 +14,8 @@ import {
   FaEye,
   FaPlus,
   FaPrint,
-  FaSearchMinus,
-  FaSearchPlus,
+  FaImage,
+  FaShareAlt,
   FaTrash,
 } from "react-icons/fa";
 
@@ -323,7 +324,6 @@ export default function PrescriptionPage() {
   const [viewMode, setViewMode] = useState<"list" | "info" | "pad">(
     "list"
   );
-  const [padZoom, setPadZoom] = useState(1);
   const [form, setForm] = useState<RxForm | null>(null);
   const [items, setItems] = useState<RxItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -934,6 +934,66 @@ export default function PrescriptionPage() {
     window.setTimeout(() => window.print(), 150);
   }
 
+
+  const padRef = useRef<HTMLDivElement | null>(null);
+
+  // Render the pad as a JPG photo for sharing (WhatsApp etc.).
+  async function padJpegBlob(): Promise<Blob | null> {
+    if (!padRef.current) return null;
+    return toBlob(padRef.current, {
+      quality: 0.95,
+      pixelRatio: 2,
+      backgroundColor: "#ffffff",
+      style: { zoom: "1" } as any,
+    });
+  }
+
+  async function handleDownloadJpg(ownerName: string, dateText: string) {
+    try {
+      const dataUrl = padRef.current
+        ? await toJpeg(padRef.current, {
+            quality: 0.95,
+            pixelRatio: 2,
+            backgroundColor: "#ffffff",
+            style: { zoom: "1" } as any,
+          })
+        : null;
+      if (!dataUrl) return;
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `Prescription-${(ownerName || "Farmer").replace(
+        /[^\w\u0980-\u09FF-]+/g,
+        "_"
+      )}-${dateText || ""}.jpg`;
+      a.click();
+    } catch {
+      alert("Could not create the JPG image. Please try Print instead.");
+    }
+  }
+
+  async function handleShareJpg(ownerName: string, dateText: string) {
+    try {
+      const blob = await padJpegBlob();
+      if (!blob) return;
+      const file = new File(
+        [blob],
+        `Prescription-${(ownerName || "Farmer").replace(
+          /[^\w\u0980-\u09FF-]+/g,
+          "_"
+        )}-${dateText || ""}.jpg`,
+        { type: "image/jpeg" }
+      );
+      const nav: any = navigator;
+      if (nav.canShare && nav.canShare({ files: [file] })) {
+        await nav.share({ files: [file], title: "Prescription" });
+      } else {
+        await handleDownloadJpg(ownerName, dateText);
+      }
+    } catch {
+      // User cancelled the share sheet, or sharing is unavailable.
+    }
+  }
+
   function rxFarmerDisplay(rx: any) {
     const farmer = farmerById[String(rx?.farmer_id)] || null;
     const sheds = farmer ? getShedsForFarmer(farmer) : [];
@@ -961,6 +1021,278 @@ export default function PrescriptionPage() {
   const labelClass = "block text-xs font-bold text-slate-600 mb-1";
   const smallBtn =
     "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-white text-[11px] font-bold shadow-sm transition";
+
+
+  // The prescription pad itself, same layout as the printed Nourish
+  // sample. Editable while writing; read-only in View. Fixed at the
+  // 75% scale Abdul settled on.
+  function renderPad(data: any, padItems: any[], editable: boolean) {
+    const fieldRows: [string, string][] = [
+      ["Owner/Farm's Name:", data.owner_name || ""],
+      ["Date:", formatDate(data.prescription_date)],
+      ["Address:", data.address || ""],
+      ["Mobile:", data.mobile || ""],
+      ["Species:", data.species || ""],
+      ["Age/Avg.wt:", data.age_avg_wt || ""],
+      ["Quantity:", data.quantity || ""],
+    ];
+    const noteField = (
+      label: string,
+      value: string,
+      key: "ss" | "td" | "advice",
+      placeholder: string,
+      rows: number
+    ) => (
+      <div>
+        <span className="font-bold">{label}</span>
+        {editable ? (
+          <textarea
+            value={value}
+            onChange={(e) =>
+              form && setForm({ ...form, [key]: e.target.value })
+            }
+            rows={rows}
+            placeholder={placeholder}
+            className="w-full bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
+          />
+        ) : (
+          <div className="whitespace-pre-wrap px-1 py-0.5 min-h-[1.4em]">
+            {value || ""}
+          </div>
+        )}
+      </div>
+    );
+    return (
+      <div
+        ref={padRef}
+        className="relative bg-white border border-slate-300 shadow-md mx-auto min-w-[660px] max-w-[820px] text-slate-900"
+        style={{ zoom: 0.75 } as any}
+      >
+        <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+          <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
+            FARMER FIRST
+          </span>
+        </div>
+        <div className="relative">
+          {/* Header band — logo and header text centred */}
+          <div className="relative bg-[#f7e3d3] px-4 py-3 text-center">
+            <div className="absolute right-4 top-3 text-right text-green-700 font-extrabold text-xl leading-tight">
+              FARMER
+              <br />
+              FIRST
+            </div>
+            <img
+              src={NOURISH_LOGO}
+              alt="NOURISH"
+              className="h-11 w-auto mx-auto"
+            />
+            <div className="text-[11px] leading-snug mt-1">
+              House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
+              Dhaka-1230, Bangladesh
+              <br />
+              Tel: +88 02 41090523-27, +88 02 41020301&nbsp; E-mail:
+              info@nourish-poultry.com
+              <br />
+              Web: www.nourish-poultry.com
+            </div>
+            <div className="mt-1.5 inline-block bg-slate-800 text-white text-[11px] font-bold rounded-full px-2.5 py-0.5">
+              Customer Care Hotline: 096 39 525252
+            </div>
+          </div>
+
+          {/* Farmer fields */}
+          <div className="px-4 pt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+            {fieldRows.map(([label, value]) => (
+              <div key={label} className="flex items-baseline gap-1">
+                <span className="font-semibold whitespace-nowrap">
+                  {label}
+                </span>
+                <span className="flex-1 border-b border-dotted border-slate-500 px-1 min-h-[1.15em] font-medium">
+                  {value}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Rx medicines */}
+          <div className="px-4 pt-3 pb-4 min-h-[300px]">
+            <div className="font-serif italic font-bold text-2xl">Rx</div>
+            <div className="mt-1 space-y-3">
+              {padItems.map((it: any, idx: number) => {
+                const q = editable
+                  ? String(it.search || "").trim().toLowerCase()
+                  : "";
+                const suggestions =
+                  q === ""
+                    ? []
+                    : medicines
+                        .filter((m: any) =>
+                          [m.trade_name, m.generic_name, m.company]
+                            .filter(Boolean)
+                            .some((v: any) =>
+                              String(v).toLowerCase().includes(q)
+                            )
+                        )
+                        .slice(0, 12);
+                return (
+                  <div key={it.key ?? idx}>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-bold text-[15px] shrink-0">
+                        #{idx + 1}.
+                      </span>
+                      {editable ? (
+                        <>
+                          <div className="relative flex-1">
+                            <input
+                              type="text"
+                              value={it.search}
+                              onChange={(e) =>
+                                updateItem(it.key, {
+                                  search: e.target.value,
+                                  medicine_name: e.target.value,
+                                  medicine_id: "",
+                                  showSuggestions: true,
+                                })
+                              }
+                              onFocus={() =>
+                                updateItem(it.key, {
+                                  showSuggestions: true,
+                                })
+                              }
+                              onBlur={() =>
+                                window.setTimeout(
+                                  () =>
+                                    updateItem(it.key, {
+                                      showSuggestions: false,
+                                    }),
+                                  150
+                                )
+                              }
+                              placeholder="Medicine name — type to search"
+                              className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                            />
+                            {it.showSuggestions &&
+                              suggestions.length > 0 && (
+                                <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                  {suggestions.map((m: any) => (
+                                    <button
+                                      key={m.id}
+                                      type="button"
+                                      onClick={() =>
+                                        selectMedicineForItem(it.key, m)
+                                      }
+                                      className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                                    >
+                                      <span className="block text-xs font-bold text-emerald-700">
+                                        {m.trade_name}
+                                        {m.form ? (
+                                          <span className="font-semibold text-slate-500">
+                                            {" "}
+                                            ({m.form})
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                      <span className="block text-[11px] text-slate-500">
+                                        {[m.generic_name, m.company]
+                                          .filter(Boolean)
+                                          .join(" • ")}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setItems((prev) =>
+                                prev.filter((x) => x.key !== it.key)
+                              )
+                            }
+                            className="text-red-500 hover:text-red-700 text-base leading-none px-1 shrink-0"
+                            title="Remove this medicine"
+                          >
+                            ×
+                          </button>
+                        </>
+                      ) : (
+                        <span className="flex-1 border-b border-dotted border-slate-400 px-1 py-0.5 text-[15px] font-bold">
+                          {it.medicine_name || ""}
+                        </span>
+                      )}
+                    </div>
+                    {editable ? (
+                      <textarea
+                        value={it.dose_text}
+                        onChange={(e) =>
+                          updateItem(it.key, { dose_text: e.target.value })
+                        }
+                        rows={2}
+                        placeholder="ডোজ এখানে লিখুন (ওষুধ সিলেক্ট করলে অটো বসবে)"
+                        className="w-full bg-transparent outline-none resize-none pl-9 pr-1 py-0.5 text-[14px] leading-snug placeholder:text-slate-400"
+                      />
+                    ) : (
+                      it.dose_text && (
+                        <div className="pl-9 pr-1 py-0.5 text-[14px] leading-snug whitespace-pre-wrap">
+                          {it.dose_text}
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {editable && (
+              <button
+                type="button"
+                onClick={() =>
+                  setItems((prev) => [...prev, blankItem()])
+                }
+                className="mt-2 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+              >
+                <FaPlus size={11} /> Add Medicine
+              </button>
+            )}
+          </div>
+
+          {/* Footer band: S/S, T/D, Advice on the left, doctor right */}
+          <div className="bg-[#f7e3d3] px-4 py-3 text-[13px]">
+            <div className="grid grid-cols-3 gap-x-5">
+              {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 3)}
+              {noteField(
+                "T/D:",
+                data.td || "",
+                "td",
+                "Tentative Diagnosis",
+                3
+              )}
+              {noteField(
+                "Advice:",
+                data.advice || "",
+                "advice",
+                "পরামর্শ এখানে লিখুন",
+                3
+              )}
+            </div>
+            <div className="mt-2 text-right">
+              <div className="font-bold text-[14px]">
+                {data.doctor_name || ""}
+              </div>
+              {data.doctor_info && (
+                <div className="text-[11.5px] leading-snug whitespace-pre-wrap">
+                  {data.doctor_info}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="border-t border-dotted border-slate-500 py-1.5 text-center text-[12.5px]">
+            * পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে নিয়ে আসবেন
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!cacheVerified) {
     return <div className="p-6 text-center text-slate-500">Loading...</div>;
@@ -1294,7 +1626,6 @@ export default function PrescriptionPage() {
 
         {viewMode === "pad" && form && (
           <div className="space-y-2">
-            {/* Pad toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 onClick={() => setViewMode("info")}
@@ -1302,27 +1633,25 @@ export default function PrescriptionPage() {
               >
                 <FaArrowLeft size={11} /> Back to Info
               </button>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() =>
-                    setPadZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))
+                    handleDownloadJpg(
+                      form.owner_name,
+                      form.prescription_date
+                    )
                   }
-                  className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
-                  title="Zoom out"
+                  className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
                 >
-                  <FaSearchMinus size={11} />
+                  <FaImage size={11} /> JPG
                 </button>
-                <span className="text-xs font-bold text-slate-600 w-11 text-center">
-                  {Math.round(padZoom * 100)}%
-                </span>
                 <button
                   onClick={() =>
-                    setPadZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))
+                    handleShareJpg(form.owner_name, form.prescription_date)
                   }
-                  className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold"
-                  title="Zoom in"
+                  className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
                 >
-                  <FaSearchPlus size={11} />
+                  <FaShareAlt size={11} /> Share
                 </button>
                 <button
                   onClick={handlePrintPad}
@@ -1339,271 +1668,18 @@ export default function PrescriptionPage() {
                 </button>
               </div>
             </div>
-
-            {/* The pad — same layout as the printed Nourish sample */}
             <div className="overflow-x-auto pb-2">
-              <div
-                className="relative bg-white border border-slate-300 shadow-md mx-auto min-w-[660px] max-w-[820px] text-slate-900"
-                style={{ zoom: padZoom } as any}
-              >
-                <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
-                  <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
-                    FARMER FIRST
-                  </span>
-                </div>
-
-                <div className="relative">
-                  {/* Header band */}
-                  <div className="bg-[#f7e3d3] px-4 py-3 flex items-start justify-between gap-4">
-                    <div>
-                      <img
-                        src={NOURISH_LOGO}
-                        alt="NOURISH"
-                        className="h-11 w-auto"
-                      />
-                      <div className="text-[11px] leading-snug mt-1">
-                        House: 39, Sonargaon Janapath Road, Sector: 07,
-                        Uttara, Dhaka-1230, Bangladesh
-                        <br />
-                        Tel: +88 02 41090523-27, +88 02 41020301&nbsp;
-                        E-mail: info@nourish-poultry.com
-                        <br />
-                        Web: www.nourish-poultry.com
-                      </div>
-                      <div className="mt-1.5 inline-block bg-slate-800 text-white text-[11px] font-bold rounded-full px-2.5 py-0.5">
-                        Customer Care Hotline: 096 39 525252
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0 text-green-700 font-extrabold text-xl leading-tight">
-                      FARMER
-                      <br />
-                      FIRST
-                    </div>
-                  </div>
-
-                  {/* Farmer fields, filled from Step 1 */}
-                  <div className="px-4 pt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
-                    {(
-                      [
-                        ["Owner/Farm's Name:", form.owner_name],
-                        ["Date:", formatDate(form.prescription_date)],
-                        ["Address:", form.address],
-                        ["Mobile:", form.mobile],
-                        ["Species:", form.species],
-                        ["Age/Avg.wt:", form.age_avg_wt],
-                        ["Quantity:", form.quantity],
-                      ] as [string, string][]
-                    ).map(([label, value]) => (
-                      <div key={label} className="flex items-baseline gap-1">
-                        <span className="font-semibold whitespace-nowrap">
-                          {label}
-                        </span>
-                        <span className="flex-1 border-b border-dotted border-slate-500 px-1 min-h-[1.15em] font-medium">
-                          {value || ""}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Rx — write medicines on the pad */}
-                  <div className="px-4 pt-3 pb-4 min-h-[320px]">
-                    <div className="font-serif italic font-bold text-2xl">
-                      Rx
-                    </div>
-                    <div className="mt-1 space-y-3">
-                      {items.map((it, idx) => {
-                        const q = it.search.trim().toLowerCase();
-                        const suggestions =
-                          q === ""
-                            ? []
-                            : medicines
-                                .filter((m: any) =>
-                                  [m.trade_name, m.generic_name, m.company]
-                                    .filter(Boolean)
-                                    .some((v: any) =>
-                                      String(v).toLowerCase().includes(q)
-                                    )
-                                )
-                                .slice(0, 12);
-                        return (
-                          <div key={it.key}>
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="font-bold text-[15px] shrink-0">
-                                #{idx + 1}.
-                              </span>
-                              <div className="relative flex-1">
-                                <input
-                                  type="text"
-                                  value={it.search}
-                                  onChange={(e) =>
-                                    updateItem(it.key, {
-                                      search: e.target.value,
-                                      medicine_name: e.target.value,
-                                      medicine_id: "",
-                                      showSuggestions: true,
-                                    })
-                                  }
-                                  onFocus={() =>
-                                    updateItem(it.key, {
-                                      showSuggestions: true,
-                                    })
-                                  }
-                                  onBlur={() =>
-                                    window.setTimeout(
-                                      () =>
-                                        updateItem(it.key, {
-                                          showSuggestions: false,
-                                        }),
-                                      150
-                                    )
-                                  }
-                                  placeholder="Medicine name — type to search"
-                                  className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
-                                />
-                                {it.showSuggestions &&
-                                  suggestions.length > 0 && (
-                                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                                      {suggestions.map((m: any) => (
-                                        <button
-                                          key={m.id}
-                                          type="button"
-                                          onClick={() =>
-                                            selectMedicineForItem(it.key, m)
-                                          }
-                                          className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
-                                        >
-                                          <span className="block text-xs font-bold text-emerald-700">
-                                            {m.trade_name}
-                                            {m.form ? (
-                                              <span className="font-semibold text-slate-500">
-                                                {" "}
-                                                ({m.form})
-                                              </span>
-                                            ) : null}
-                                          </span>
-                                          <span className="block text-[11px] text-slate-500">
-                                            {[m.generic_name, m.company]
-                                              .filter(Boolean)
-                                              .join(" • ")}
-                                          </span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setItems((prev) =>
-                                    prev.filter((x) => x.key !== it.key)
-                                  )
-                                }
-                                className="text-red-500 hover:text-red-700 text-base leading-none px-1 shrink-0"
-                                title="Remove this medicine"
-                              >
-                                ×
-                              </button>
-                            </div>
-                            <textarea
-                              value={it.dose_text}
-                              onChange={(e) =>
-                                updateItem(it.key, {
-                                  dose_text: e.target.value,
-                                })
-                              }
-                              rows={2}
-                              placeholder="ডোজ এখানে লিখুন (ওষুধ সিলেক্ট করলে অটো বসবে)"
-                              className="w-full bg-transparent outline-none resize-none pl-9 pr-1 py-0.5 text-[14px] leading-snug placeholder:text-slate-400"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setItems((prev) => [...prev, blankItem()]);
-                        setPadZoom((z) => Math.max(z, 1.25));
-                      }}
-                      className="mt-2 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
-                    >
-                      <FaPlus size={11} /> Add Medicine
-                    </button>
-                  </div>
-
-                  {/* Footer band: S/S, T/D, Advice + doctor */}
-                  <div className="bg-[#f7e3d3] px-4 py-3 grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-[13px]">
-                    <div className="space-y-2 min-w-0">
-                      <div className="flex items-start gap-1.5">
-                        <span className="font-bold whitespace-nowrap pt-0.5">
-                          S/S:
-                        </span>
-                        <textarea
-                          value={form.ss}
-                          onChange={(e) =>
-                            setForm({ ...form, ss: e.target.value })
-                          }
-                          rows={2}
-                          placeholder="Signs/Symptoms"
-                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
-                        />
-                      </div>
-                      <div className="flex items-start gap-1.5">
-                        <span className="font-bold whitespace-nowrap pt-0.5">
-                          T/D:
-                        </span>
-                        <textarea
-                          value={form.td}
-                          onChange={(e) =>
-                            setForm({ ...form, td: e.target.value })
-                          }
-                          rows={2}
-                          placeholder="Tentative Diagnosis"
-                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
-                        />
-                      </div>
-                      <div className="flex items-start gap-1.5">
-                        <span className="font-bold whitespace-nowrap pt-0.5">
-                          Advice:
-                        </span>
-                        <textarea
-                          value={form.advice}
-                          onChange={(e) =>
-                            setForm({ ...form, advice: e.target.value })
-                          }
-                          rows={3}
-                          placeholder="পরামর্শ এখানে লিখুন"
-                          className="flex-1 bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
-                        />
-                      </div>
-                    </div>
-                    <div className="text-right self-end shrink-0">
-                      <div className="font-bold text-[14px]">
-                        {form.doctor_name || ""}
-                      </div>
-                      {form.doctor_info && (
-                        <div className="text-[11.5px] leading-snug whitespace-pre-wrap">
-                          {form.doctor_info}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-dotted border-slate-500 py-1.5 text-center text-[12.5px]">
-                    * পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে নিয়ে আসবেন
-                  </div>
-                </div>
-              </div>
+              {renderPad(form, items, true)}
             </div>
           </div>
         )}
       </div>
 
-      {/* View modal */}
+      {/* View modal — the pad itself, like the physical prescription */}
       {viewRx && (
         <div className="rx-screen fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-slate-100 sticky top-0">
+          <div className="bg-slate-100 rounded-xl shadow-xl w-full max-w-3xl max-h-[94vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-300 bg-white sticky top-0 z-10">
               <h2 className="text-sm font-bold text-slate-800">
                 Prescription —{" "}
                 {farmerById[String(viewRx.farmer_id)]?.farmer_name || ""}
@@ -1615,118 +1691,48 @@ export default function PrescriptionPage() {
                 ×
               </button>
             </div>
-            <div className="p-4 space-y-3 text-xs">
-              {(() => {
-                const disp = rxFarmerDisplay(viewRx);
-                return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Owner/Farm's Name:{" "}
-                      </span>
-                      {disp.ownerName || "-"}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Date:{" "}
-                      </span>
-                      {formatDate(viewRx.prescription_date)}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Address:{" "}
-                      </span>
-                      {disp.address || "-"}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Mobile:{" "}
-                      </span>
-                      {disp.mobile || "-"}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Species:{" "}
-                      </span>
-                      {viewRx.species || "-"}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Quantity:{" "}
-                      </span>
-                      {viewRx.quantity || "-"}
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-500">
-                        Age/Avg.wt:{" "}
-                      </span>
-                      {viewRx.age_avg_wt || "-"}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div>
-                <div className="font-bold text-slate-800 mb-1">Rx</div>
-                {loadingItems ? (
-                  <div className="text-slate-500">Loading...</div>
-                ) : viewItems.length === 0 ? (
-                  <div className="text-slate-500">No medicines.</div>
-                ) : (
-                  <ol className="space-y-1.5">
-                    {viewItems.map((it: any, idx: number) => (
-                      <li key={it.id ?? idx}>
-                        <span className="font-bold text-slate-800">
-                          {idx + 1}. {it.medicine_name}
-                        </span>
-                        {it.dose_text && (
-                          <span className="block pl-4 text-slate-600 whitespace-pre-wrap">
-                            {it.dose_text}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </div>
-
-              {viewRx.ss && (
-                <div>
-                  <span className="font-bold text-slate-700">
-                    S/S (Signs/Symptoms):{" "}
-                  </span>
-                  <span className="whitespace-pre-wrap">{viewRx.ss}</span>
+            <div className="p-3 space-y-3">
+              {loadingItems ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Loading...
+                </div>
+              ) : (
+                <div className="overflow-x-auto pb-1">
+                  {renderPad(
+                    {
+                      ...viewRx,
+                      owner_name: rxFarmerDisplay(viewRx).ownerName,
+                      mobile: rxFarmerDisplay(viewRx).mobile,
+                      address: rxFarmerDisplay(viewRx).address,
+                    },
+                    viewItems,
+                    false
+                  )}
                 </div>
               )}
-              {viewRx.td && (
-                <div>
-                  <span className="font-bold text-slate-700">
-                    T/D (Tentative Diagnosis):{" "}
-                  </span>
-                  <span className="whitespace-pre-wrap">{viewRx.td}</span>
-                </div>
-              )}
-              {viewRx.advice && (
-                <div>
-                  <span className="font-bold text-slate-700">Advice: </span>
-                  <span className="whitespace-pre-wrap">
-                    {viewRx.advice}
-                  </span>
-                </div>
-              )}
-
-              <div className="text-right">
-                <div className="font-bold text-slate-800">
-                  {viewRx.doctor_name || ""}
-                </div>
-                {viewRx.doctor_info && (
-                  <div className="text-[11px] text-slate-600 whitespace-pre-wrap">
-                    {viewRx.doctor_info}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  onClick={() =>
+                    handleDownloadJpg(
+                      rxFarmerDisplay(viewRx).ownerName,
+                      viewRx.prescription_date
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  <FaImage size={11} /> JPG
+                </button>
+                <button
+                  onClick={() =>
+                    handleShareJpg(
+                      rxFarmerDisplay(viewRx).ownerName,
+                      viewRx.prescription_date
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  <FaShareAlt size={11} /> Share
+                </button>
                 <button
                   onClick={() => handlePrint(viewRx, viewItems)}
                   className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
@@ -1772,12 +1778,12 @@ export default function PrescriptionPage() {
             );
             return (
               <div className="p-2">
-                <div className="flex items-start justify-between gap-4 bg-[#f7e3d3] px-3 py-2.5">
+                <div className="relative bg-[#f7e3d3] px-3 py-2.5 text-center">
                   <div>
                     <img
                       src={NOURISH_LOGO}
                       alt="NOURISH"
-                      className="h-12 w-auto"
+                      className="h-12 w-auto mx-auto"
                     />
                     <div className="text-[11px] leading-snug">
                       House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
@@ -1792,7 +1798,7 @@ export default function PrescriptionPage() {
                       Customer Care Hotline: 096 39 525252
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="absolute right-3 top-2.5 text-right">
                     <div className="text-green-700 font-extrabold text-lg leading-tight">
                       FARMER
                       <br />
@@ -1811,7 +1817,7 @@ export default function PrescriptionPage() {
                   {field("Quantity:", printRx.quantity)}
                 </div>
 
-                <div className="mt-4 min-h-[45vh]">
+                <div className="mt-3 min-h-[34vh]">
                   <div className="font-serif italic font-bold text-lg">
                     Rx
                   </div>
@@ -1831,7 +1837,7 @@ export default function PrescriptionPage() {
                   </ol>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-6 gap-y-2 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
+                <div className="grid grid-cols-3 gap-x-5 gap-y-2 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
                   <div>
                     <span className="font-bold">S/S:</span>{" "}
                     <span className="whitespace-pre-wrap">
@@ -1844,7 +1850,7 @@ export default function PrescriptionPage() {
                       {printRx.td || ""}
                     </span>
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <span className="font-bold">Advice:</span>{" "}
                     <span className="whitespace-pre-wrap">
                       {printRx.advice || ""}
@@ -1872,11 +1878,12 @@ export default function PrescriptionPage() {
 
       <style>{`
         @media print {
-          @page { size: A4 portrait; margin: 12mm; }
+          @page { size: A4 portrait; margin: 10mm; }
           body * { visibility: hidden; }
           #rx-print, #rx-print * { visibility: visible; }
           #rx-print {
             display: block !important;
+            zoom: 0.92;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
             position: absolute;

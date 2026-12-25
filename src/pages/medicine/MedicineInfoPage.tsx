@@ -46,6 +46,18 @@ type MedicineForm = {
   dose_fish_en: string;
   dose_fish_bn: string;
   pack_sizes: string;
+  strength: string;
+  price: string;
+  therapeutic_class: string;
+  pharmacology: string;
+  interaction: string;
+  contraindications: string;
+  side_effects: string;
+  pregnancy_lactation: string;
+  precautions: string;
+  overdose_effects: string;
+  withdrawal_period: string;
+  storage_conditions: string;
 };
 
 const EMPTY_FORM: MedicineForm = {
@@ -64,6 +76,18 @@ const EMPTY_FORM: MedicineForm = {
   dose_fish_en: "",
   dose_fish_bn: "",
   pack_sizes: "",
+  strength: "",
+  price: "",
+  therapeutic_class: "",
+  pharmacology: "",
+  interaction: "",
+  contraindications: "",
+  side_effects: "",
+  pregnancy_lactation: "",
+  precautions: "",
+  overdose_effects: "",
+  withdrawal_period: "",
+  storage_conditions: "",
 };
 
 function medicineMatches(m: any, q: string): boolean {
@@ -255,6 +279,18 @@ export default function MedicineInfoPage() {
       dose_fish_en: m.dose_fish_en || "",
       dose_fish_bn: m.dose_fish_bn || "",
       pack_sizes: m.pack_sizes || "",
+      strength: m.strength || "",
+      price: m.price || "",
+      therapeutic_class: m.therapeutic_class || "",
+      pharmacology: m.pharmacology || "",
+      interaction: m.interaction || "",
+      contraindications: m.contraindications || "",
+      side_effects: m.side_effects || "",
+      pregnancy_lactation: m.pregnancy_lactation || "",
+      precautions: m.precautions || "",
+      overdose_effects: m.overdose_effects || "",
+      withdrawal_period: m.withdrawal_period || "",
+      storage_conditions: m.storage_conditions || "",
     });
     setShowForm(true);
   }
@@ -298,6 +334,18 @@ export default function MedicineInfoPage() {
       dose_fish_en: form.dose_fish_en.trim() || null,
       dose_fish_bn: form.dose_fish_bn.trim() || null,
       pack_sizes: form.pack_sizes.trim() || null,
+      strength: form.strength.trim() || null,
+      price: form.price.trim() || null,
+      therapeutic_class: form.therapeutic_class.trim() || null,
+      pharmacology: form.pharmacology.trim() || null,
+      interaction: form.interaction.trim() || null,
+      contraindications: form.contraindications.trim() || null,
+      side_effects: form.side_effects.trim() || null,
+      pregnancy_lactation: form.pregnancy_lactation.trim() || null,
+      precautions: form.precautions.trim() || null,
+      overdose_effects: form.overdose_effects.trim() || null,
+      withdrawal_period: form.withdrawal_period.trim() || null,
+      storage_conditions: form.storage_conditions.trim() || null,
       updated_at: new Date().toISOString(),
     };
     setSaving(true);
@@ -371,15 +419,16 @@ export default function MedicineInfoPage() {
     return badges;
   }
 
+  // Every Medex-style section always shows; a section with no data
+  // yet stays blank under its heading.
   function detailSection(title: string, body: any) {
-    if (!body || String(body).trim() === "") return null;
     return (
       <div>
         <div className="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded">
           {title}
         </div>
-        <p className="text-xs text-slate-700 whitespace-pre-wrap px-1 py-1.5 leading-relaxed">
-          {body}
+        <p className="text-xs text-slate-700 whitespace-pre-wrap px-1 py-1.5 leading-relaxed min-h-[1.6em]">
+          {body && String(body).trim() !== "" ? body : ""}
         </p>
       </div>
     );
@@ -633,6 +682,24 @@ export default function MedicineInfoPage() {
                     {detail.pack_sizes || "-"}
                   </span>
                 </div>
+                <div>
+                  <span className="font-bold text-slate-500">Strength: </span>
+                  <span className="text-slate-800">
+                    {detail.strength || "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-500">
+                    Therapeutic Class:{" "}
+                  </span>
+                  <span className="text-slate-800">
+                    {detail.therapeutic_class || "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-500">Price: </span>
+                  <span className="text-slate-800">{detail.price || "-"}</span>
+                </div>
                 <div className="flex flex-wrap gap-1 sm:col-span-2">
                   {categoryBadges(detail).map((b: string) => (
                     <span
@@ -715,9 +782,35 @@ export default function MedicineInfoPage() {
 
               {detailSection("Ingredients", detail.ingredients)}
               {detailSection("Indications", detail.indications)}
-              {detailSection("Poultry Dose", detail.dose_poultry_en)}
-              {detailSection("Cattle Dose", detail.dose_cattle_en)}
-              {detailSection("Fish Dose", detail.dose_fish_en)}
+              {detailSection("Pharmacology", detail.pharmacology)}
+              {detailSection(
+                "Dosage & Administration",
+                [
+                  detail.dose_poultry_en
+                    ? `Poultry: ${detail.dose_poultry_en}`
+                    : "",
+                  detail.dose_cattle_en
+                    ? `Cattle: ${detail.dose_cattle_en}`
+                    : "",
+                  detail.dose_fish_en ? `Fish: ${detail.dose_fish_en}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n")
+              )}
+              {detailSection("Interaction", detail.interaction)}
+              {detailSection("Contraindications", detail.contraindications)}
+              {detailSection("Side Effects", detail.side_effects)}
+              {detailSection(
+                "Pregnancy & Lactation",
+                detail.pregnancy_lactation
+              )}
+              {detailSection("Precautions & Warnings", detail.precautions)}
+              {detailSection("Overdose Effects", detail.overdose_effects)}
+              {detailSection("Withdrawal Period", detail.withdrawal_period)}
+              {detailSection(
+                "Storage Conditions",
+                detail.storage_conditions
+              )}
             </div>
           </div>
         </div>
@@ -918,6 +1011,143 @@ export default function MedicineInfoPage() {
                   value={form.dose_fish_bn}
                   onChange={(e) =>
                     setForm({ ...form, dose_fish_bn: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Strength</label>
+                <input
+                  type="text"
+                  value={form.strength}
+                  onChange={(e) =>
+                    setForm({ ...form, strength: e.target.value })
+                  }
+                  placeholder="e.g. 100 mg/ml"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Price</label>
+                <input
+                  type="text"
+                  value={form.price}
+                  onChange={(e) =>
+                    setForm({ ...form, price: e.target.value })
+                  }
+                  placeholder="e.g. 100 ml: ৳ 250"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Therapeutic Class</label>
+                <input
+                  type="text"
+                  value={form.therapeutic_class}
+                  onChange={(e) =>
+                    setForm({ ...form, therapeutic_class: e.target.value })
+                  }
+                  placeholder="e.g. Antibiotic"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Pharmacology (English)</label>
+                <textarea
+                  value={form.pharmacology}
+                  onChange={(e) =>
+                    setForm({ ...form, pharmacology: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Interaction (English)</label>
+                <textarea
+                  value={form.interaction}
+                  onChange={(e) =>
+                    setForm({ ...form, interaction: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Contraindications (English)</label>
+                <textarea
+                  value={form.contraindications}
+                  onChange={(e) =>
+                    setForm({ ...form, contraindications: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Side Effects (English)</label>
+                <textarea
+                  value={form.side_effects}
+                  onChange={(e) =>
+                    setForm({ ...form, side_effects: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Pregnancy & Lactation (English)</label>
+                <textarea
+                  value={form.pregnancy_lactation}
+                  onChange={(e) =>
+                    setForm({ ...form, pregnancy_lactation: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Precautions & Warnings (English)</label>
+                <textarea
+                  value={form.precautions}
+                  onChange={(e) =>
+                    setForm({ ...form, precautions: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Overdose Effects (English)</label>
+                <textarea
+                  value={form.overdose_effects}
+                  onChange={(e) =>
+                    setForm({ ...form, overdose_effects: e.target.value })
+                  }
+                  rows={2}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Withdrawal Period</label>
+                <input
+                  type="text"
+                  value={form.withdrawal_period}
+                  onChange={(e) =>
+                    setForm({ ...form, withdrawal_period: e.target.value })
+                  }
+                  placeholder="e.g. Meat: 7 days, Milk: 2 days"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Storage Conditions (English)</label>
+                <textarea
+                  value={form.storage_conditions}
+                  onChange={(e) =>
+                    setForm({ ...form, storage_conditions: e.target.value })
                   }
                   rows={2}
                   className={inputClass}

@@ -1118,31 +1118,58 @@ export default function PrescriptionPage() {
           </span>
         </div>
         <div className="relative flex-1 flex flex-col">
-          {/* Header band — logo and header text centred */}
-          <div className="relative bg-[#f7e3d3] px-6 py-4 text-center">
-            <div className="absolute right-4 top-3 text-right text-green-700 font-extrabold text-xl leading-tight">
+          {/* Header band like the sample pad: FARMER FIRST left,
+              address + hotline centre, NOURISH logo right */}
+          <div className="bg-[#f7e3d3] px-5 py-3.5 flex items-center gap-4">
+            <div className="text-green-700 font-extrabold text-[22px] leading-[1.05] shrink-0">
               FARMER
               <br />
               FIRST
             </div>
+            <div className="flex-1 text-center">
+              <div className="text-[11.5px] leading-snug">
+                House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
+                Dhaka-1230, Bangladesh
+                <br />
+                Tel: +88 02 41090523-27, +88 02 41020301&nbsp; E-mail:
+                info@nourish-poultry.com
+                <br />
+                Web: www.nourish-poultry.com
+              </div>
+              <div className="mt-1.5 inline-block bg-slate-800 text-white text-[11px] font-bold rounded-full px-2.5 py-0.5">
+                Customer Care Hotline: 096 39 525252
+              </div>
+            </div>
             <img
               src={NOURISH_LOGO}
               alt="NOURISH"
-              className="h-11 w-auto mx-auto"
+              className="h-12 w-auto shrink-0"
             />
-            <div className="text-[11px] leading-snug mt-1">
-              House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
-              Dhaka-1230, Bangladesh
-              <br />
-              Tel: +88 02 41090523-27, +88 02 41020301&nbsp; E-mail:
-              info@nourish-poultry.com
-              <br />
-              Web: www.nourish-poultry.com
-            </div>
-            <div className="mt-1.5 inline-block bg-slate-800 text-white text-[11px] font-bold rounded-full px-2.5 py-0.5">
-              Customer Care Hotline: 096 39 525252
-            </div>
           </div>
+
+          {/* Body: peach LEFT sidebar with S/S, T/D, Advice like the
+              sample; fields + Rx + doctor on the right */}
+          <div className="flex flex-1 min-h-0">
+            <aside className="w-[178px] shrink-0 bg-[#f7e3d3] px-3.5 py-4 flex flex-col gap-6 text-[14px]">
+              {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 6)}
+              {noteField(
+                "T/D:",
+                data.td || "",
+                "td",
+                "Tentative Diagnosis",
+                6
+              )}
+              <div className="flex-1">
+                {noteField(
+                  "Advice:",
+                  data.advice || "",
+                  "advice",
+                  "পরামর্শ এখানে লিখুন",
+                  10
+                )}
+              </div>
+            </aside>
+            <div className="flex-1 flex flex-col min-w-0">
 
           {/* Farmer fields */}
           <div className="px-6 pt-4 grid grid-cols-2 gap-x-8 gap-y-2.5 text-[14px]">
@@ -1300,34 +1327,16 @@ export default function PrescriptionPage() {
           </div>
 
           {/* Footer band: S/S, T/D, Advice on the left, doctor right */}
-          <div className="bg-[#f7e3d3] px-6 py-4 text-[14px]">
-            <div className="grid grid-cols-[1fr_1fr_auto] gap-x-5">
-              <div className="space-y-1.5">
-                {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 2)}
-                {noteField(
-                  "T/D:",
-                  data.td || "",
-                  "td",
-                  "Tentative Diagnosis",
-                  2
-                )}
-              </div>
-              {noteField(
-                "Advice:",
-                data.advice || "",
-                "advice",
-                "পরামর্শ এখানে লিখুন",
-                4
-              )}
-              <div className="text-right self-end min-w-[150px]">
-              <div className="font-bold text-[14px]">
-                {data.doctor_name || ""}
-              </div>
-              {data.doctor_info && (
-                <div className="text-[11.5px] leading-snug whitespace-pre-wrap">
-                  {data.doctor_info}
+              {/* Doctor stamp bottom-right, signature space above */}
+              <div className="px-6 pb-4 pt-10 text-right">
+                <div className="font-bold text-[15px]">
+                  {data.doctor_name || ""}
                 </div>
-              )}
+                {data.doctor_info && (
+                  <div className="text-[12px] leading-snug whitespace-pre-wrap">
+                    {data.doctor_info}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1871,13 +1880,13 @@ export default function PrescriptionPage() {
             );
             return (
               <div className="p-2">
-                <div className="relative bg-[#f7e3d3] px-3 py-2.5 text-center">
-                  <div>
-                    <img
-                      src={NOURISH_LOGO}
-                      alt="NOURISH"
-                      className="h-12 w-auto mx-auto"
-                    />
+                <div className="bg-[#f7e3d3] px-4 py-3 flex items-center gap-4">
+                  <div className="text-green-700 font-extrabold text-[20px] leading-[1.05] shrink-0">
+                    FARMER
+                    <br />
+                    FIRST
+                  </div>
+                  <div className="flex-1 text-center">
                     <div className="text-[11px] leading-snug">
                       House: 39, Sonargaon Janapath Road, Sector: 07, Uttara,
                       Dhaka-1230, Bangladesh
@@ -1891,14 +1900,35 @@ export default function PrescriptionPage() {
                       Customer Care Hotline: 096 39 525252
                     </div>
                   </div>
-                  <div className="absolute right-3 top-2.5 text-right">
-                    <div className="text-green-700 font-extrabold text-lg leading-tight">
-                      FARMER
-                      <br />
-                      FIRST
-                    </div>
-                  </div>
+                  <img
+                    src={NOURISH_LOGO}
+                    alt="NOURISH"
+                    className="h-12 w-auto shrink-0"
+                  />
                 </div>
+
+                <div className="flex">
+                  <aside className="w-[150px] shrink-0 bg-[#f7e3d3] px-3 py-3 text-[12px] space-y-5">
+                    <div>
+                      <span className="font-bold">S/S:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.ss || ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-bold">T/D:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.td || ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-bold">Advice:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.advice || ""}
+                      </span>
+                    </div>
+                  </aside>
+                  <div className="flex-1 min-w-0 pl-4">
 
                 <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 mt-3 text-[12px]">
                   {field("Owner/Farm's Name:", disp.ownerName)}
@@ -1910,7 +1940,7 @@ export default function PrescriptionPage() {
                   {field("Quantity:", printRx.quantity)}
                 </div>
 
-                <div className="mt-3 min-h-[34vh]">
+                <div className="mt-3 min-h-[52vh]">
                   <div className="font-serif italic font-bold text-lg">
                     Rx
                   </div>
@@ -1930,36 +1960,16 @@ export default function PrescriptionPage() {
                   </ol>
                 </div>
 
-                <div className="grid grid-cols-[1fr_1fr_auto] gap-x-5 mt-3 text-[12px] bg-[#f7e3d3] px-3 py-2.5">
-                  <div className="space-y-1.5">
-                    <div>
-                      <span className="font-bold">S/S:</span>{" "}
-                      <span className="whitespace-pre-wrap">
-                        {printRx.ss || ""}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="font-bold">T/D:</span>{" "}
-                      <span className="whitespace-pre-wrap">
-                        {printRx.td || ""}
-                      </span>
-                    </div>
+                <div className="mt-10 text-right text-[12px]">
+                  <div className="font-bold text-[13px]">
+                    {printRx.doctor_name || ""}
                   </div>
-                  <div>
-                    <span className="font-bold">Advice:</span>{" "}
-                    <span className="whitespace-pre-wrap">
-                      {printRx.advice || ""}
-                    </span>
-                  </div>
-                  <div className="text-right self-end min-w-[150px]">
-                    <div className="font-bold text-[13px]">
-                      {printRx.doctor_name || ""}
+                  {printRx.doctor_info && (
+                    <div className="whitespace-pre-wrap text-[11px]">
+                      {printRx.doctor_info}
                     </div>
-                    {printRx.doctor_info && (
-                      <div className="whitespace-pre-wrap text-[11px]">
-                        {printRx.doctor_info}
-                      </div>
-                    )}
+                  )}
+                </div>
                   </div>
                 </div>
 

@@ -162,9 +162,9 @@ function speciesAndQuantity(
     .sort((a, b) => b.qty - a.qty);
   const species =
     breakdown.length > 0 ? stockLabel(breakdown[0].key) : category;
-  const quantity = breakdown
-    .map((x) => `${x.qty.toLocaleString()} ${stockLabel(x.key)}`)
-    .join(", ");
+  // Quantity is just the number - category is already shown above.
+  const totalQty = breakdown.reduce((sum, x) => sum + x.qty, 0);
+  const quantity = totalQty > 0 ? totalQty.toLocaleString() : "";
   return { species, quantity };
 }
 
@@ -1379,7 +1379,7 @@ export default function PrescriptionPage() {
       ["Mobile:", data.mobile || ""],
       ["Species:", data.species || ""],
       [
-        "Age/Avg.wt:",
+        "Age:",
         [
           String(data.age_avg_wt || "").trim(),
           needsBodyWeight(data.species || "") &&
@@ -2095,14 +2095,14 @@ export default function PrescriptionPage() {
                 />
               </div>
               <div>
-                <label className={labelClass}>Age/Avg.wt</label>
+                <label className={labelClass}>Age</label>
                 <input
                   type="text"
                   value={form.age_avg_wt}
                   onChange={(e) =>
                     setForm({ ...form, age_avg_wt: e.target.value })
                   }
-                  placeholder="e.g. 25 weeks / 1.8 kg"
+                  placeholder="e.g. 25 weeks"
                   className={inputClass}
                 />
               </div>
@@ -2378,7 +2378,7 @@ export default function PrescriptionPage() {
                   {field("Address:", disp.address)}
                   {field("Mobile:", disp.mobile)}
                   {field("Species:", printRx.species)}
-                  {field("Age/Avg.wt:", printRx.age_avg_wt)}
+                  {field("Age:", printRx.age_avg_wt)}
                   {field("Quantity:", printRx.quantity)}
                 </div>
 

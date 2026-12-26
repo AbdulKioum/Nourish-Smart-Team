@@ -24,7 +24,7 @@ import {
 } from "react-icons/fa";
 import { GiChicken, GiRooster } from "react-icons/gi";
 import { Capacitor } from "@capacitor/core";
-import { supabase } from "../../lib/supabase";
+import { supabase, rawSupabase } from "../../lib/supabase";
 import {
   compressImageToTinyBase64,
   UserAvatar,
@@ -80,6 +80,10 @@ export default function Sidebar({
     designation: "Customer Service Officer",
     region: "Mymensingh Zone",
     avatar_url: "",
+    degree: "",
+    bvc_reg_no: "",
+    mobile: "",
+    signature: "",
     districts: [] as string[],
     upazilas: [] as string[],
   });
@@ -94,7 +98,7 @@ export default function Sidebar({
       const { data } = await supabase
         .from("users")
         .select(
-          "full_name, email, role, designation, region, avatar_url, districts, upazilas"
+          "full_name, email, role, designation, region, avatar_url, districts, upazilas, degree, bvc_reg_no, mobile, signature"
         )
         .eq("id", user.id)
         .single();
@@ -111,6 +115,10 @@ export default function Sidebar({
         designation: data?.designation || "CSO",
         region: data?.region || "Mymensingh Region",
         avatar_url: data?.avatar_url || "",
+        degree: data?.degree || "",
+        bvc_reg_no: data?.bvc_reg_no || "",
+        mobile: data?.mobile || "",
+        signature: data?.signature || "",
         districts: parseList(data?.districts),
         upazilas: parseList(data?.upazilas),
       });
@@ -132,15 +140,46 @@ export default function Sidebar({
     }
   }
 
+  function handleSignatureChange(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 480 / img.width);
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setProfileDetails((prev) => ({
+          ...prev,
+          signature: canvas.toDataURL("image/png"),
+        }));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handleSaveProfileMeta() {
     if (!profileDetails.id) return;
     setSavingMeta(true);
-    await supabase
+    await rawSupabase
       .from("users")
       .update({
+        full_name: profileDetails.fullName.trim() || null,
         designation: profileDetails.designation,
         region: profileDetails.region,
         avatar_url: profileDetails.avatar_url || null,
+        degree: profileDetails.degree.trim() || null,
+        bvc_reg_no: profileDetails.bvc_reg_no.trim() || null,
+        mobile: profileDetails.mobile.trim() || null,
+        signature: profileDetails.signature || null,
       })
       .eq("id", profileDetails.id);
     setSavingMeta(false);
@@ -433,7 +472,7 @@ export default function Sidebar({
       {/* Profile Details Popup Modal */}
       {showProfileModal && (
         <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-y-auto max-h-[92dvh] border border-slate-200">
             <div className="flex items-center justify-between px-4 py-3 bg-slate-100 border-b border-slate-200">
               <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                 <FaUserCircle className="text-emerald-600 text-base" />
@@ -483,6 +522,78 @@ export default function Sidebar({
               <div className="grid grid-cols-1 gap-2">
                 <div>
                   <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
+                    Full Name (Doctor Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={profileDetails.fullName}
+                    onChange={(e) =>
+                      setProfileDetails({
+                        ...profileDetails,
+                        fullName: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. Dr. Md. Abdul Kioum"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
+                    Degree
+                  </label>
+                  <input
+                    type="text"
+                    value={profileDetails.degree}
+                    onChange={(e) =>
+                      setProfileDetails({
+                        ...profileDetails,
+                        degree: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. DVM, MS (Pharmacology)"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
+                    BVC Reg. No.
+                  </label>
+                  <input
+                    type="text"
+                    value={profileDetails.bvc_reg_no}
+                    onChange={(e) =>
+                      setProfileDetails({
+                        ...profileDetails,
+                        bvc_reg_no: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. 4010"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
+                    Mobile
+                  </label>
+                  <input
+                    type="text"
+                    value={profileDetails.mobile}
+                    onChange={(e) =>
+                      setProfileDetails({
+                        ...profileDetails,
+                        mobile: e.target.value,
+                      })
+                    }
+                    placeholder="Mobile number"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
                     Designation
                   </label>
                   <input
@@ -513,6 +624,41 @@ export default function Sidebar({
                     }
                     className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-slate-500 font-semibold uppercase text-[10px] block mb-1">
+                  Signature (for prescription pad)
+                </label>
+                <div className="flex items-center gap-2">
+                  {profileDetails.signature && (
+                    <img
+                      src={profileDetails.signature}
+                      alt="Signature"
+                      className="h-10 w-auto border border-slate-200 rounded bg-white px-1"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={handleSignatureChange}
+                    className="text-[11px] text-slate-600"
+                  />
+                  {profileDetails.signature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProfileDetails({
+                          ...profileDetails,
+                          signature: "",
+                        })
+                      }
+                      className="text-[11px] font-semibold text-red-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
 

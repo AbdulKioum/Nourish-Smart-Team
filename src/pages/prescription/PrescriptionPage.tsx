@@ -264,16 +264,24 @@ function composeDose(
 ): string {
   if (!option) return "";
   let text = String(option.text_bn || "");
-  if (option.per_kg_amount && option.per_kg && option.unit_bn) {
+  const cat = speciesCategory(speciesText);
+  if (
+    option.per_kg_amount &&
+    option.per_kg &&
+    option.unit_bn &&
+    (cat === "cattle" || cat === "pet")
+  ) {
     const weight = parseWeightKg(ageAvgWt, speciesText);
     const total = (weight / option.per_kg) * option.per_kg_amount;
     const totalText = bnNum(Math.round(total * 10) / 10);
-    // Replace the per-kg amount at the start with the calculated total,
-    // keeping route words that follow the per-kg phrase.
-    const route = text
-      .replace(/^[^/]*\/\s*[\d০-৯.]+\s*কেজি\s*দৈহিক ওজনে\s*/, "")
-      .trim();
-    text = `${totalText} ${option.unit_bn}${route ? " " + route : ""}`;
+    // Replace the per-kg amount with the calculated total, keeping a
+    // leading label ("গরু/মহিষ/বাছুর:") and route words after it.
+    const m = text.match(
+      /^(.*?[:：]\s*)?[^/]*\/\s*[\d০-৯.]+\s*কেজি\s*দৈহিক ওজনে\s*(.*)$/
+    );
+    const label = m?.[1] || "";
+    const route = (m?.[2] || "").trim();
+    text = `${label}${totalText} ${option.unit_bn}${route ? " " + route : ""}`;
   }
   const parts = [text];
   const fl = freqLabel(freq || option.freq || "");
@@ -285,10 +293,10 @@ function composeDose(
 function doseOptionsFor(medicine: any, speciesText: string): any[] {
   const opts = medicine?.dose_options || {};
   const cat = speciesCategory(speciesText);
-  if (Array.isArray(opts[cat]) && opts[cat].length > 0) return opts[cat];
-  for (const c of ["poultry", "cattle", "fish", "pet"]) {
-    if (Array.isArray(opts[c]) && opts[c].length > 0) return opts[c];
-  }
+  // Only this category's dose — never another category's. If the
+  // medicine has no dose for this category, the dose line stays
+  // blank for manual writing.
+  if (Array.isArray(opts[cat])) return opts[cat];
   return [];
 }
 
@@ -1019,60 +1027,6 @@ export default function PrescriptionPage() {
     );
   }
 
-  const [savingProfile, setSavingProfile] = useState(false);
-
-  async function handleSaveProfile() {
-    if (!currentUserId) return;
-    setSavingProfile(true);
-    try {
-      const { error } = await rawSupabase
-        .from("users")
-        .update({
-          full_name: profile.full_name.trim() || null,
-          degree: profile.degree.trim() || null,
-          bvc_reg_no: profile.bvc_reg_no.trim() || null,
-          designation: profile.designation.trim() || null,
-          mobile: profile.mobile.trim() || null,
-          signature: profile.signature || null,
-        })
-        .eq("id", currentUserId);
-      if (error) throw error;
-      if (form) {
-        setForm({
-          ...form,
-          doctor_name: profile.full_name,
-          doctor_info: doctorInfoText(profile),
-          signature: profile.signature || "",
-        });
-      }
-      alert("Doctor info saved.");
-    } catch (err: any) {
-      alert(err?.message || "Could not save doctor info.");
-    } finally {
-      setSavingProfile(false);
-    }
-  }
-
-  function handleSignatureFile(file: File | null) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 480 / img.width);
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setProfile({ ...profile, signature: canvas.toDataURL("image/png") });
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  }
-
   async function handleSave() {
     if (saving || !form) return;
     if (!navigator.onLine) {
@@ -1606,7 +1560,7 @@ export default function PrescriptionPage() {
                       )}
                     </div>
                     {editable ? (
-                      <>
+                      <div className="flex items-start gap-1.5 pl-9 pr-1">
                         <textarea
                           value={it.dose_text}
                           onChange={(e) =>
@@ -1616,10 +1570,10 @@ export default function PrescriptionPage() {
                           }
                           rows={2}
                           placeholder="ডোজ এখানে লিখুন (ওষুধ সিলেক্ট করলে অটো বসবে)"
-                          className="w-full bg-transparent outline-none resize-none pl-9 pr-1 py-0.5 text-[14px] leading-snug placeholder:text-slate-400"
+                          className="flex-1 min-w-0 bg-transparent outline-none resize-none py-0.5 text-[14px] leading-snug placeholder:text-slate-400"
                         />
                         {it.options.length > 0 && (
-                          <div className="pad-no-capture flex flex-wrap gap-1.5 pl-9 pb-1">
+                          <div className="pad-no-capture flex items-center gap-1 shrink-0 pt-0.5">
                             {it.options.length > 1 && (
                               <select
                                 value={it.optionIdx}
@@ -1630,18 +1584,19 @@ export default function PrescriptionPage() {
                                     it.freq
                                   )
                                 }
-                                className="text-[12px] border border-emerald-300 bg-emerald-50 text-emerald-800 rounded px-1.5 py-0.5 outline-none max-w-[300px]"
+                                className="text-[11px] border border-emerald-300 bg-emerald-50 text-emerald-800 rounded px-1 py-0.5 outline-none w-[118px]"
                                 title="Choose alternate dose"
                               >
                                 {it.options.map((op: any, oi: number) => (
                                   <option key={oi} value={oi}>
-                                    {oi === 0 ? "▾ " : ""}
-                                    {composeDose(
-                                      op,
-                                      it.freq,
-                                      form?.species || "",
-                                      form?.age_avg_wt || ""
-                                    )}
+                                    {oi === it.optionIdx
+                                      ? "Choose alternate ▾"
+                                      : composeDose(
+                                          op,
+                                          it.freq,
+                                          form?.species || "",
+                                          form?.age_avg_wt || ""
+                                        )}
                                   </option>
                                 ))}
                               </select>
@@ -1655,18 +1610,18 @@ export default function PrescriptionPage() {
                                   e.target.value
                                 )
                               }
-                              className="text-[12px] border border-sky-300 bg-sky-50 text-sky-800 rounded px-1.5 py-0.5 outline-none"
+                              className="text-[11px] border border-sky-300 bg-sky-50 text-sky-800 rounded px-1 py-0.5 outline-none w-[92px]"
                               title="Time of day"
                             >
                               {FREQ_OPTIONS.map(([v, label]) => (
                                 <option key={v} value={v}>
-                                  {label}
+                                  {v === "" ? "সময় ▾" : label}
                                 </option>
                               ))}
                             </select>
                           </div>
                         )}
-                      </>
+                      </div>
                     ) : (
                       it.dose_text && (
                         <div className="pl-9 pr-1 py-0.5 text-[14px] leading-snug whitespace-pre-wrap">
@@ -2070,122 +2025,6 @@ export default function PrescriptionPage() {
               </div>
             </div>
 
-
-            {/* Doctor info + signature — user edits their own */}
-            <div className="border border-slate-200 rounded-xl p-3 space-y-3 bg-slate-50/60">
-              <div className="text-xs font-bold text-slate-700">
-                Doctor Info & Signature{" "}
-                <span className="font-normal text-slate-400">
-                  (shows on the prescription pad)
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={labelClass}>Doctor Name</label>
-                  <input
-                    type="text"
-                    value={profile.full_name}
-                    onChange={(e) =>
-                      setProfile({ ...profile, full_name: e.target.value })
-                    }
-                    placeholder="e.g. Dr. Md. Abdul Kioum"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Degree</label>
-                  <input
-                    type="text"
-                    value={profile.degree}
-                    onChange={(e) =>
-                      setProfile({ ...profile, degree: e.target.value })
-                    }
-                    placeholder="e.g. DVM, MS (Pharmacology)"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>BVC Reg. No.</label>
-                  <input
-                    type="text"
-                    value={profile.bvc_reg_no}
-                    onChange={(e) =>
-                      setProfile({ ...profile, bvc_reg_no: e.target.value })
-                    }
-                    placeholder="e.g. 4010"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Designation</label>
-                  <input
-                    type="text"
-                    value={profile.designation}
-                    onChange={(e) =>
-                      setProfile({
-                        ...profile,
-                        designation: e.target.value,
-                      })
-                    }
-                    placeholder="e.g. Assistant Regional Manager"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Mobile</label>
-                  <input
-                    type="text"
-                    value={profile.mobile}
-                    onChange={(e) =>
-                      setProfile({ ...profile, mobile: e.target.value })
-                    }
-                    placeholder="Mobile number"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Signature (PNG/JPG)</label>
-                  <div className="flex items-center gap-2">
-                    {profile.signature && (
-                      <img
-                        src={profile.signature}
-                        alt="Signature"
-                        className="h-9 w-auto border border-slate-200 rounded bg-white px-1"
-                      />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      onChange={(e) =>
-                        handleSignatureFile(e.target.files?.[0] || null)
-                      }
-                      className="text-xs text-slate-600"
-                    />
-                    {profile.signature && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProfile({ ...profile, signature: "" })
-                        }
-                        className="text-xs font-semibold text-red-600 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleSaveProfile}
-                  disabled={savingProfile}
-                  className="bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white px-3 py-1.5 rounded text-xs font-semibold"
-                >
-                  {savingProfile ? "Saving..." : "Save Doctor Info"}
-                </button>
-              </div>
-            </div>
 
             <div className="flex items-center justify-end gap-2">
               <button

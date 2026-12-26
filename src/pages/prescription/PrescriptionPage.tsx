@@ -169,38 +169,29 @@ function speciesAndQuantity(
 }
 
 function doseForMedicine(medicine: any, speciesText: string): string {
-  // Prescription dose line is Bangla (farmer-facing): category _bn
-  // first, then any other category _bn, then _en as last fallback.
+  // Prescription dose line is Bangla (farmer-facing). ONLY this
+  // category's own dose is used - never another category's. If the
+  // medicine has no dose saved for this category (e.g. dog/cat/fish,
+  // which have none yet), the dose line stays blank for manual
+  // writing instead of silently showing the poultry water dose.
   const s = String(speciesText || "").toLowerCase();
-  let bn = "";
-  let en = "";
   if (
     /poultry|layer|broiler|sonali|chicken|duck|quail|deshi|hen|bird/.test(s)
   ) {
-    bn = medicine?.dose_poultry_bn || "";
-    en = medicine?.dose_poultry_en || "";
-  } else if (/cattle|cow|bull|calf|dairy|heifer|goat|sheep|buffalo/.test(s)) {
-    bn = medicine?.dose_cattle_bn || "";
-    en = medicine?.dose_cattle_en || "";
-  } else if (
+    return medicine?.dose_poultry_bn || medicine?.dose_poultry_en || "";
+  }
+  if (/cattle|cow|bull|calf|dairy|heifer|goat|sheep|buffalo/.test(s)) {
+    return medicine?.dose_cattle_bn || medicine?.dose_cattle_en || "";
+  }
+  if (
     /fish|aqua|pangus|tilapia|koi|shing|pabda|gulsha|magur|carp|golda|bagda|tengra/.test(
       s
     )
   ) {
-    bn = medicine?.dose_fish_bn || "";
-    en = medicine?.dose_fish_en || "";
+    return medicine?.dose_fish_bn || medicine?.dose_fish_en || "";
   }
-  return (
-    bn ||
-    medicine?.dose_poultry_bn ||
-    medicine?.dose_cattle_bn ||
-    medicine?.dose_fish_bn ||
-    en ||
-    medicine?.dose_poultry_en ||
-    medicine?.dose_cattle_en ||
-    medicine?.dose_fish_en ||
-    ""
-  );
+  // Dog/cat/pet and unknown species: no saved dose columns yet.
+  return "";
 }
 
 // ---------- Structured dose options ----------
@@ -231,11 +222,14 @@ function needsBodyWeight(speciesText: string): boolean {
 
 function speciesCategory(speciesText: string): string {
   const s = String(speciesText || "").toLowerCase();
-  if (/dog|cat|pet|কুকুর|বিড়াল/.test(s)) return "pet";
-  if (/fish|aqua|pangus|tilapia|koi|shing|pabda|gulsha|magur|carp|golda|bagda|tengra|মাছ/.test(s))
-    return "fish";
+  // Cattle must be checked before pet: "cattle" contains "cat", so a
+  // pet-first check classified the Cattle category as pet and the
+  // weight-based cattle dose was never calculated.
   if (/cattle|cow|bull|calf|dairy|heifer|goat|sheep|buffalo|গরু|ছাগল|ভেড়া|মহিষ/.test(s))
     return "cattle";
+  if (/\b(dog|cat|pet)\b|কুকুর|বিড়াল/.test(s)) return "pet";
+  if (/fish|aqua|pangus|tilapia|koi|shing|pabda|gulsha|magur|carp|golda|bagda|tengra|মাছ/.test(s))
+    return "fish";
   return "poultry";
 }
 
@@ -973,7 +967,16 @@ export default function PrescriptionPage() {
         0,
         10
       ),
-      age_avg_wt: rx.age_avg_wt || "",
+      age_avg_wt: (() => {
+        let age = String(rx.age_avg_wt || "").trim();
+        if (rx.body_weight) {
+          const suffix = `${rx.body_weight} kg`;
+          while (age === suffix || age.endsWith(` / ${suffix}`)) {
+            age = age === suffix ? "" : age.slice(0, -suffix.length - 3).trim();
+          }
+        }
+        return age;
+      })(),
       body_weight: rx.body_weight ? String(rx.body_weight) : "",
       ss: rx.ss || "",
       td: rx.td || "",
@@ -1098,10 +1101,18 @@ export default function PrescriptionPage() {
       species: form.species.trim() || null,
       quantity: form.quantity.trim() || null,
       age_avg_wt:
-        [form.age_avg_wt.trim(), form.body_weight ? `${form.body_weight} kg` : ""]
+        [
+          form.age_avg_wt.trim(),
+          needsBodyWeight(form.species) && form.body_weight
+            ? `${form.body_weight} kg`
+            : "",
+        ]
           .filter(Boolean)
           .join(" / ") || null,
-      body_weight: form.body_weight ? Number(form.body_weight) : null,
+      body_weight:
+        needsBodyWeight(form.species) && form.body_weight
+          ? Number(form.body_weight)
+          : null,
       ss: form.ss.trim() || null,
       td: form.td.trim() || null,
       advice: form.advice.trim() || null,
@@ -1367,7 +1378,21 @@ export default function PrescriptionPage() {
       ["Address:", data.address || ""],
       ["Mobile:", data.mobile || ""],
       ["Species:", data.species || ""],
-      ["Age/Avg.wt:", data.age_avg_wt || ""],
+      [
+        "Age/Avg.wt:",
+        [
+          String(data.age_avg_wt || "").trim(),
+          needsBodyWeight(data.species || "") &&
+          data.body_weight &&
+          !String(data.age_avg_wt || "")
+            .trim()
+            .endsWith(`${data.body_weight} kg`)
+            ? `${data.body_weight} kg`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" / "),
+      ],
       ["Quantity:", data.quantity || ""],
     ];
     const noteField = (

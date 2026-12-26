@@ -1653,11 +1653,14 @@ export default function PrescriptionPage() {
                   <img
                     src={data.signature}
                     alt="Signature"
-                    className="h-14 w-auto ml-auto object-contain"
+                    className="block h-9 w-auto ml-auto object-contain"
                   />
                 ) : (
-                  <div className="h-10" />
+                  <div className="h-8" />
                 )}
+                <div className="text-[12px] text-slate-600">
+                  Date: {formatDate(data.prescription_date)}
+                </div>
                 <div className="font-bold text-[15px]">
                   {data.doctor_name || ""}
                 </div>
@@ -2311,11 +2314,14 @@ export default function PrescriptionPage() {
                     <img
                       src={printRx.signature}
                       alt="Signature"
-                      className="h-12 w-auto ml-auto object-contain"
+                      className="block h-8 w-auto ml-auto object-contain"
                     />
                   ) : (
-                    <div className="h-8" />
+                    <div className="h-7" />
                   )}
+                  <div className="text-[11px] text-slate-600">
+                    Date: {formatDate(printRx.prescription_date)}
+                  </div>
                   <div className="font-bold text-[13px]">
                     {printRx.doctor_name || ""}
                   </div>

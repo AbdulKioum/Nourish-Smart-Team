@@ -916,8 +916,10 @@ export default function PrescriptionPage() {
       ss: form.ss.trim() || null,
       td: form.td.trim() || null,
       advice: form.advice.trim() || null,
-      doctor_name: form.doctor_name.trim() || null,
-      doctor_info: form.doctor_info.trim() || null,
+      doctor_name:
+        form.doctor_name.trim() || profile.full_name || null,
+      doctor_info:
+        form.doctor_info.trim() || doctorInfoText(profile) || null,
       updated_at: new Date().toISOString(),
     };
 
@@ -940,11 +942,6 @@ export default function PrescriptionPage() {
             String(rx.id) === String(form.id) ? data : rx
           )
         );
-        const { error: deleteError } = await rawSupabase
-          .from("prescription_items")
-          .delete()
-          .eq("prescription_id", form.id);
-        if (deleteError) throw deleteError;
       } else {
         const { data, error } = await rawSupabase
           .from("prescriptions")
@@ -963,15 +960,45 @@ export default function PrescriptionPage() {
         medicine_name: it.medicine_name.trim(),
         dose_text: it.dose_text.trim() || null,
       }));
+      // Remember the old medicine lines on edit: new lines are
+      // inserted first and old ones deleted only after that succeeds,
+      // so a failure midway cannot lose the medicines.
+      let oldItemIds: any[] = [];
+      if (form.id != null) {
+        const { data: oldItems } = await rawSupabase
+          .from("prescription_items")
+          .select("id")
+          .eq("prescription_id", form.id);
+        oldItemIds = (oldItems || []).map((r: any) => r.id);
+      }
       const { error: itemError } = await rawSupabase
         .from("prescription_items")
         .insert(itemRows);
       if (itemError) {
+        if (form.id == null && prescriptionId != null) {
+          // Roll back the just-created prescription so pressing Save
+          // again does not create a duplicate.
+          await rawSupabase
+            .from("prescriptions")
+            .delete()
+            .eq("id", prescriptionId);
+          updatePrescriptions(
+            prescriptions.filter(
+              (rx: any) => String(rx.id) !== String(prescriptionId)
+            )
+          );
+        }
         alert(
           itemError.message ||
             "Prescription saved, but medicines could not be saved."
         );
         return;
+      }
+      if (oldItemIds.length > 0) {
+        await rawSupabase
+          .from("prescription_items")
+          .delete()
+          .in("id", oldItemIds);
       }
       setForm(null);
       setItems([]);
@@ -1036,26 +1063,40 @@ export default function PrescriptionPage() {
   const padRef = useRef<HTMLDivElement | null>(null);
 
   // Render the pad as a JPG photo for sharing (WhatsApp etc.).
+  // Editing controls (Add Medicine, remove ×, suggestions) and input
+  // placeholders are excluded — only the prescription itself shares.
+  const captureOptions = {
+    quality: 0.95,
+    pixelRatio: 2,
+    backgroundColor: "#ffffff",
+    filter: (node: any) =>
+      !(
+        node?.classList &&
+        node.classList.contains("pad-no-capture")
+      ),
+  };
+
   async function padJpegBlob(): Promise<Blob | null> {
     if (!padRef.current) return null;
-    return toBlob(padRef.current, {
-      quality: 0.95,
-      pixelRatio: 2,
-      backgroundColor: "#ffffff",
-      style: { zoom: "1" } as any,
-    });
+    padRef.current.classList.add("pad-capturing");
+    try {
+      return await toBlob(padRef.current, captureOptions);
+    } finally {
+      padRef.current.classList.remove("pad-capturing");
+    }
   }
 
   async function handleDownloadJpg(ownerName: string, dateText: string) {
     try {
-      const dataUrl = padRef.current
-        ? await toJpeg(padRef.current, {
-            quality: 0.95,
-            pixelRatio: 2,
-            backgroundColor: "#ffffff",
-            style: { zoom: "1" } as any,
-          })
-        : null;
+      let dataUrl: string | null = null;
+      if (padRef.current) {
+        padRef.current.classList.add("pad-capturing");
+        try {
+          dataUrl = await toJpeg(padRef.current, captureOptions);
+        } finally {
+          padRef.current.classList.remove("pad-capturing");
+        }
+      }
       if (!dataUrl) return;
       const a = document.createElement("a");
       a.href = dataUrl;
@@ -1169,10 +1210,17 @@ export default function PrescriptionPage() {
         ref={padRef}
         className="relative bg-white border border-slate-300 shadow-md w-[794px] h-[1123px] flex flex-col text-slate-900"
       >
-        <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
-          <span className="text-slate-100 font-extrabold text-7xl tracking-wide -rotate-[24deg] whitespace-nowrap">
-            FARMER FIRST
-          </span>
+        <div className="pointer-events-none select-none absolute inset-0 overflow-hidden">
+          <img
+            src={FARMER_FIRST_LOGO}
+            alt=""
+            className="absolute opacity-[0.07]"
+            style={{
+              left: 178 + (794 - 178 - 460) / 2,
+              top: 430,
+              width: 460,
+            }}
+          />
         </div>
         <div className="relative flex-1 flex flex-col">
           {/* Header band like the sample pad: FARMER FIRST left,
@@ -1301,7 +1349,7 @@ export default function PrescriptionPage() {
                             />
                             {it.showSuggestions &&
                               suggestions.length > 0 && (
-                                <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                <div className="pad-no-capture absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
                                   {suggestions.map((m: any) => (
                                     <button
                                       key={m.id}
@@ -1337,7 +1385,7 @@ export default function PrescriptionPage() {
                                 prev.filter((x) => x.key !== it.key)
                               )
                             }
-                            className="text-red-500 hover:text-red-700 text-base leading-none px-1 shrink-0"
+                            className="pad-no-capture text-red-500 hover:text-red-700 text-base leading-none px-1 shrink-0"
                             title="Remove this medicine"
                           >
                             ×
@@ -1376,7 +1424,7 @@ export default function PrescriptionPage() {
                 onClick={() =>
                   setItems((prev) => [...prev, blankItem()])
                 }
-                className="mt-2 ml-14 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                className="pad-no-capture mt-2 ml-14 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
               >
                 <FaPlus size={11} /> Add Medicine
               </button>
@@ -1830,7 +1878,16 @@ export default function PrescriptionPage() {
                 </button>
               </div>
             </div>
-            {renderPad(form, items, true)}
+            {renderPad(
+              {
+                ...form,
+                doctor_name: form.doctor_name || profile.full_name,
+                doctor_info:
+                  form.doctor_info || doctorInfoText(profile),
+              },
+              items,
+              true
+            )}
           </div>
         )}
       </div>
@@ -1936,7 +1993,13 @@ export default function PrescriptionPage() {
               </div>
             );
             return (
-              <div className="p-2">
+              <div className="p-2 relative">
+                <img
+                  src={FARMER_FIRST_LOGO}
+                  alt=""
+                  className="absolute opacity-[0.07] pointer-events-none"
+                  style={{ left: 210, top: 380, width: 420 }}
+                />
                 <div className="relative bg-[#f7e3d3] px-4 py-3">
                   <img
                     src={FARMER_FIRST_LOGO}
@@ -2040,6 +2103,8 @@ export default function PrescriptionPage() {
       )}
 
       <style>{`
+        .pad-capturing input::placeholder,
+        .pad-capturing textarea::placeholder { color: transparent !important; }
         @media print {
           @page { size: A4 portrait; margin: 10mm; }
           .rx-screen { display: none !important; }

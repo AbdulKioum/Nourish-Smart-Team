@@ -33,6 +33,7 @@ interface UserRecord {
   degree?: string;
   bvc_reg_no?: string;
   mobile?: string;
+  signature?: string;
   region?: string;
   avatar_url?: string | null;
   districts?: string[];
@@ -124,6 +125,7 @@ export default function UsersPage() {
     degree: string;
     bvc_reg_no: string;
     mobile: string;
+    signature: string;
     region: string;
     avatar_url: string;
     role: string;
@@ -139,6 +141,7 @@ export default function UsersPage() {
     degree: "",
     bvc_reg_no: "",
     mobile: "",
+    signature: "",
     region: "Mymensingh Zone",
     avatar_url: "",
     role: "officer",
@@ -245,7 +248,7 @@ export default function UsersPage() {
       {
         const { data: profData, error: profError } = await supabase
           .from("users")
-          .select("id, avatar_url, degree, bvc_reg_no, designation, mobile");
+          .select("id, avatar_url, degree, bvc_reg_no, designation, mobile, signature");
         if (!profError && profData) profileRows = profData;
       }
       if (!profileRows) {
@@ -268,6 +271,7 @@ export default function UsersPage() {
           degree: u.degree ?? prof?.degree ?? "",
           bvc_reg_no: u.bvc_reg_no ?? prof?.bvc_reg_no ?? "",
           mobile: u.mobile ?? prof?.mobile ?? "",
+          signature: u.signature ?? prof?.signature ?? "",
           designation: u.designation ?? prof?.designation ?? "",
         };
       });
@@ -430,6 +434,7 @@ export default function UsersPage() {
       degree: "",
       bvc_reg_no: "",
       mobile: "",
+      signature: "",
       region: "Mymensingh Zone",
       avatar_url: "",
       role: "officer",
@@ -460,6 +465,7 @@ export default function UsersPage() {
       degree: user.degree || "",
       bvc_reg_no: user.bvc_reg_no || "",
       mobile: user.mobile || "",
+      signature: user.signature || "",
       region: user.region || "Mymensingh Zone",
       avatar_url: user.avatar_url || "",
       role: validRole,
@@ -498,6 +504,7 @@ export default function UsersPage() {
       delete rest.degree;
       delete rest.bvc_reg_no;
       delete rest.mobile;
+      delete rest.signature;
       await supabase.from("users").update(rest).eq(matchColumn, matchValue);
     }
   }
@@ -527,6 +534,7 @@ export default function UsersPage() {
           degree: formData.degree.trim() || null,
           bvc_reg_no: formData.bvc_reg_no.trim() || null,
           mobile: formData.mobile.trim() || null,
+          signature: formData.signature || null,
           region: formData.region.trim(),
           avatar_url: formData.avatar_url || null,
           role: formData.role,
@@ -1338,6 +1346,66 @@ export default function UsersPage() {
                     placeholder="Mobile number"
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                  Signature (PNG/JPG, for prescription pad)
+                </label>
+                <div className="flex items-center gap-2">
+                  {formData.signature && (
+                    <img
+                      src={formData.signature}
+                      alt="Signature"
+                      className="h-10 w-auto border border-slate-200 rounded bg-white px-1"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const img = new Image();
+                        img.onload = () => {
+                          const canvas = document.createElement("canvas");
+                          const scale = Math.min(1, 480 / img.width);
+                          canvas.width = Math.round(img.width * scale);
+                          canvas.height = Math.round(img.height * scale);
+                          const ctx = canvas.getContext("2d");
+                          if (!ctx) return;
+                          ctx.drawImage(
+                            img,
+                            0,
+                            0,
+                            canvas.width,
+                            canvas.height
+                          );
+                          setFormData((prev: any) => ({
+                            ...prev,
+                            signature: canvas.toDataURL("image/png"),
+                          }));
+                        };
+                        img.src = String(reader.result || "");
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="text-xs text-slate-600"
+                  />
+                  {formData.signature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, signature: "" })
+                      }
+                      className="text-xs font-semibold text-red-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
 

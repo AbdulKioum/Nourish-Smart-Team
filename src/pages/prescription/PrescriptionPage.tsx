@@ -206,6 +206,29 @@ function doseForMedicine(medicine: any, speciesText: string): string {
 // ---------- Structured dose options ----------
 // Categories: poultry (layer/broiler/sonali/duck/deshi/quail),
 // cattle (cow/goat/sheep/buffalo), fish, pet (dog/cat/others).
+const SPECIES_OPTIONS = [
+  "Layer",
+  "Broiler",
+  "Sonali",
+  "Duck",
+  "Deshi Chicken",
+  "Quail",
+  "Cattle",
+  "Buffalo",
+  "Goat",
+  "Sheep",
+  "Dog",
+  "Cat",
+  "Fish",
+];
+
+// Body weight is required for everything except poultry and fish,
+// because the dose is calculated from it.
+function needsBodyWeight(speciesText: string): boolean {
+  const cat = speciesCategory(speciesText);
+  return cat === "cattle" || cat === "pet";
+}
+
 function speciesCategory(speciesText: string): string {
   const s = String(speciesText || "").toLowerCase();
   if (/dog|cat|pet|কুকুর|বিড়াল/.test(s)) return "pet";
@@ -367,6 +390,7 @@ type RxForm = {
   quantity: string;
   prescription_date: string;
   age_avg_wt: string;
+  body_weight: string;
   ss: string;
   td: string;
   advice: string;
@@ -818,6 +842,7 @@ export default function PrescriptionPage() {
       quantity: "",
       prescription_date: todayIso(),
       age_avg_wt: "",
+      body_weight: "",
       ss: "",
       td: "",
       advice: "",
@@ -949,6 +974,7 @@ export default function PrescriptionPage() {
         10
       ),
       age_avg_wt: rx.age_avg_wt || "",
+      body_weight: rx.body_weight ? String(rx.body_weight) : "",
       ss: rx.ss || "",
       td: rx.td || "",
       advice: rx.advice || "",
@@ -991,7 +1017,7 @@ export default function PrescriptionPage() {
                     first,
                     first.freq || "",
                     form?.species || "",
-                    form?.age_avg_wt || ""
+                    (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
                   )
                 : doseForMedicine(medicine, form?.species || ""),
               search: medicineDisplayName(medicine),
@@ -1015,7 +1041,7 @@ export default function PrescriptionPage() {
             option,
             freq,
             form?.species || "",
-            form?.age_avg_wt || ""
+            (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
           )
         : it.dose_text,
     });
@@ -1071,7 +1097,11 @@ export default function PrescriptionPage() {
       prescription_date: form.prescription_date,
       species: form.species.trim() || null,
       quantity: form.quantity.trim() || null,
-      age_avg_wt: form.age_avg_wt.trim() || null,
+      age_avg_wt:
+        [form.age_avg_wt.trim(), form.body_weight ? `${form.body_weight} kg` : ""]
+          .filter(Boolean)
+          .join(" / ") || null,
+      body_weight: form.body_weight ? Number(form.body_weight) : null,
       ss: form.ss.trim() || null,
       td: form.td.trim() || null,
       advice: form.advice.trim() || null,
@@ -1595,7 +1625,7 @@ export default function PrescriptionPage() {
                                           op,
                                           it.freq,
                                           form?.species || "",
-                                          form?.age_avg_wt || ""
+                                          (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
                                         )}
                                   </option>
                                 ))}
@@ -1979,18 +2009,43 @@ export default function PrescriptionPage() {
                   className={inputClass}
                 />
               </div>
-              <div>
-                <label className={labelClass}>Species</label>
-                <input
-                  type="text"
+                <div>
+                <label className={labelClass}>Category *</label>
+                <select
                   value={form.species}
                   onChange={(e) =>
                     setForm({ ...form, species: e.target.value })
                   }
-                  placeholder="e.g. Layer"
                   className={inputClass}
-                />
+                >
+                  <option value="">Select category</option>
+                  {SPECIES_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                  {form.species &&
+                    !SPECIES_OPTIONS.includes(form.species) && (
+                      <option value={form.species}>{form.species}</option>
+                    )}
+                </select>
               </div>
+              {needsBodyWeight(form.species) && (
+                <div>
+                  <label className={labelClass}>Body Weight (kg) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.body_weight}
+                    onChange={(e) =>
+                      setForm({ ...form, body_weight: e.target.value })
+                    }
+                    placeholder="e.g. 300"
+                    className={inputClass}
+                  />
+                </div>
+              )}
               <div>
                 <label className={labelClass}>Quantity</label>
                 <input
@@ -2050,6 +2105,19 @@ export default function PrescriptionPage() {
                   }
                   if (!form.prescription_date) {
                     alert("Please select the prescription date.");
+                    return;
+                  }
+                  if (!form.species) {
+                    alert("Please select the category.");
+                    return;
+                  }
+                  if (
+                    needsBodyWeight(form.species) &&
+                    !(Number(form.body_weight) > 0)
+                  ) {
+                    alert(
+                      "Body weight is required for this category - the dose is calculated from it."
+                    );
                     return;
                   }
                   setViewMode("pad");

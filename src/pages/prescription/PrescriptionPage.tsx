@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toJpeg, toBlob } from "html-to-image";
-import { supabase, rawSupabase } from "../../lib/supabase";
+import { supabase, rxSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import SearchableSelect from "../../components/common/SearchableSelect";
 import {
@@ -238,6 +238,7 @@ const FREQ_OPTIONS: [string, string][] = [
   ["sokal", "সকাল"],
   ["dupur", "দুপুর"],
   ["rat", "রাত"],
+  ["sokal+dupur", "সকাল + দুপুর"],
   ["sokal+bikal", "সকাল + বিকাল"],
   ["sokal+rat", "সকাল + রাত"],
   ["sobsomoy", "সবসময়"],
@@ -269,15 +270,13 @@ function parseWeightKg(ageAvgWt: string, speciesText: string): number {
   return standardWeightKg(speciesText);
 }
 
-// Compose the farmer-facing dose line, e.g.
-// "১ মিলি/১ লিটার পানিতে - সকাল + বিকাল - ৫ দিন".
-// Weight-based cattle doses are calculated from body weight:
-// 1ml/10kg at 300kg -> "৩০ মিলি ...".
-function composeDose(
+// Dose amount part only, e.g. "১ মিলি/২ লিটার পানিতে" or the
+// weight-calculated "২০ মিলি মাংসে". Alternate dropdown shows this.
+function doseAmountText(
   option: any,
-  freq: string,
   speciesText: string,
-  ageAvgWt: string
+  ageAvgWt: string,
+  medicineForm?: string
 ): string {
   if (!option) return "";
   let text = String(option.text_bn || "");
@@ -289,21 +288,56 @@ function composeDose(
     (cat === "cattle" || cat === "pet")
   ) {
     const weight = parseWeightKg(ageAvgWt, speciesText);
-    const total = (weight / option.per_kg) * option.per_kg_amount;
-    const totalText = bnNum(Math.round(total * 10) / 10);
-    // Replace the per-kg amount with the calculated total, keeping a
-    // leading label ("গরু/মহিষ/বাছুর:") and route words after it.
+    let total = (weight / option.per_kg) * option.per_kg_amount;
+    let unit = option.unit_bn;
+    // Powder mg reads in grams: 500 mg -> 0.5 g, 10000 mg -> 10 g.
+    // Injection/bolus mg stays mg - converting those gave nonsense
+    // like a 30 kg goat's 33 mg Ceftivet dose reading "০ গ্রাম"
+    // after 1-decimal rounding.
+    const isPowder = /powder/i.test(String(medicineForm || ""));
+    let gramConverted = false;
+    if (isPowder && (unit === "মি.গ্রা." || unit === "মিগ্রা")) {
+      total = total / 1000;
+      unit = "গ্রাম";
+      gramConverted = true;
+    }
+    // Grams keep up to 3 decimals (0.45 g, not a rounded 0.5 g);
+    // other units keep the existing 1-decimal rounding.
+    const totalText = bnNum(
+      gramConverted
+        ? parseFloat(total.toFixed(3))
+        : Math.round(total * 10) / 10
+    );
     const m = text.match(
       /^(.*?[:：]\s*)?[^/]*\/\s*[\d০-৯.]+\s*কেজি\s*দৈহিক ওজনে\s*(.*)$/
     );
     const label = m?.[1] || "";
     const route = (m?.[2] || "").trim();
-    text = `${label}${totalText} ${option.unit_bn}${route ? " " + route : ""}`;
+    text = `${label}${totalText} ${unit}${route ? " " + route : ""}`;
   }
-  const parts = [text];
+  return text;
+}
+
+// Compose the farmer-facing dose line, e.g.
+// "১ মিলি/১ লিটার পানিতে - সকাল + বিকাল - ৫ দিন".
+// Weight-based cattle doses are calculated from body weight:
+// 1ml/10kg at 300kg -> "৩০ মিলি ...".
+function composeDose(
+  option: any,
+  freq: string,
+  speciesText: string,
+  ageAvgWt: string,
+  daysOverride?: number | null,
+  medicineForm?: string
+): string {
+  if (!option) return "";
+  const parts = [
+    doseAmountText(option, speciesText, ageAvgWt, medicineForm),
+  ];
   const fl = freqLabel(freq || option.freq || "");
   if (fl && fl !== "—") parts.push(fl);
-  if (option.days) parts.push(`${bnNum(option.days)} দিন`);
+  const days = daysOverride === undefined ? option.days : daysOverride;
+  if (days) parts.push(`${bnNum(days)} দিন`);
   return parts.filter(Boolean).join(" - ");
 }
 
@@ -315,6 +349,43 @@ function doseOptionsFor(medicine: any, speciesText: string): any[] {
   // blank for manual writing.
   if (Array.isArray(opts[cat])) return opts[cat];
   return [];
+}
+
+// Auto dose for a medicine under the CURRENT category + body weight.
+// Used when a medicine is selected and again on Process, so a dose
+// picked before the category/weight was set (Medicine Info
+// "Prescribe" prefill) or before they were changed (Back to Info)
+// is never left blank or calculated for the old category/weight.
+function autoDoseFor(
+  medicine: any,
+  species: string,
+  bodyWeight: string,
+  ageAvgWt: string
+): {
+  dose_text: string;
+  options: any[];
+  optionIdx: number;
+  freq: string;
+  days: number | null;
+} {
+  const options = doseOptionsFor(medicine, species);
+  const first = options[0] || null;
+  return {
+    dose_text: first
+      ? composeDose(
+          first,
+          first.freq || "sokal+bikal",
+          species,
+          bodyWeight ? `${bodyWeight} kg` : ageAvgWt || "",
+          undefined,
+          medicine?.form || ""
+        )
+      : doseForMedicine(medicine, species),
+    options,
+    optionIdx: 0,
+    freq: first ? first.freq || "sokal+bikal" : "",
+    days: first?.days ?? null,
+  };
 }
 
 // Medicine form prefix like the sample pad: Sol. AquaTox, Inj. GainFast.
@@ -398,12 +469,18 @@ type RxItem = {
   key: number;
   medicine_id: string;
   medicine_name: string;
+  medicine_form: string;
   dose_text: string;
   search: string;
   showSuggestions: boolean;
   options: any[];
   optionIdx: number;
   freq: string;
+  days: number | null;
+  highlightIdx: number;
+  // True while dose_text is the auto-composed dose (not hand-edited),
+  // so it can be recomputed when category / body weight changes.
+  dose_auto: boolean;
 };
 
 // In-memory page cache (same pattern as AreaPage): access inputs
@@ -688,8 +765,17 @@ export default function PrescriptionPage() {
     ] = await Promise.all([
       supabase.from("farmers").select("*").order("farmer_name"),
       supabase.from("farmer_sheds").select("*"),
-      supabase.from("medicines").select("*").order("trade_name"),
-      rawSupabase
+      // Medicines fresh from server (dose_options must be current);
+      // fall back to the offline cache if the fetch fails.
+      rxSupabase
+        .from("medicines")
+        .select("*")
+        .order("trade_name")
+        .then(async (res: any) => {
+          if (!res.error && res.data?.length) return res;
+          return supabase.from("medicines").select("*").order("trade_name");
+        }),
+      rxSupabase
         .from("prescriptions")
         .select("*")
         .order("prescription_date", { ascending: false }),
@@ -769,6 +855,19 @@ export default function PrescriptionPage() {
           cachedPageState.userId === user.id
         ) {
           setLoading(false);
+          // Cached list renders instantly, but medicines (dose_options)
+          // must still be refreshed from the server - otherwise a dose
+          // updated in the database never appears until a full reload.
+          rxSupabase
+            .from("medicines")
+            .select("*")
+            .order("trade_name")
+            .then((res: any) => {
+              if (!res.error && res.data?.length && !cancelled) {
+                setMedicines(res.data);
+                if (cachedPageState) cachedPageState.medicines = res.data;
+              }
+            });
           return;
         }
         cachedPageState = null;
@@ -814,12 +913,16 @@ export default function PrescriptionPage() {
       key: itemKeyRef.current++,
       medicine_id: "",
       medicine_name: "",
+      medicine_form: "",
       dose_text: "",
       search: "",
       showSuggestions: false,
       options: [],
       optionIdx: 0,
       freq: "",
+      days: null,
+      highlightIdx: 0,
+      dose_auto: true,
     };
   }
 
@@ -850,9 +953,12 @@ export default function PrescriptionPage() {
         {
           ...blankItem(),
           medicine_id: String(prefillMedicine.id),
-          medicine_name: prefillMedicine.trade_name || "",
-          dose_text: doseForMedicine(prefillMedicine, ""),
-          search: prefillMedicine.trade_name || "",
+          medicine_name: medicineDisplayName(prefillMedicine),
+          medicine_form: prefillMedicine.form || "",
+          // Category/weight are chosen in Step 1 after this prefill,
+          // so the dose is composed on Process (see refreshAutoDoses).
+          dose_text: "",
+          search: medicineDisplayName(prefillMedicine),
         },
       ]);
     } else {
@@ -912,7 +1018,7 @@ export default function PrescriptionPage() {
   }
 
   async function loadItems(prescriptionId: any): Promise<any[]> {
-    const { data, error } = await rawSupabase
+    const { data, error } = await rxSupabase
       .from("prescription_items")
       .select("*")
       .eq("prescription_id", prescriptionId)
@@ -991,14 +1097,26 @@ export default function PrescriptionPage() {
     const list = await loadItems(rx.id);
     setItems(
       list.length > 0
-        ? list.map((it: any) => ({
-            ...blankItem(),
-            medicine_id:
-              it.medicine_id != null ? String(it.medicine_id) : "",
-            medicine_name: it.medicine_name || "",
-            dose_text: it.dose_text || "",
-            search: it.medicine_name || "",
-          }))
+        ? list.map((it: any) => {
+            const med = medicines.find(
+              (m: any) => String(m.id) === String(it.medicine_id)
+            );
+            return {
+              ...blankItem(),
+              medicine_id:
+                it.medicine_id != null ? String(it.medicine_id) : "",
+              medicine_name: it.medicine_name || "",
+              medicine_form: med?.form || "",
+              dose_text: it.dose_text || "",
+              search: it.medicine_name || "",
+              // Saved dose text is kept as-is (not auto), but the
+              // alternate/frequency dropdowns come back on edit.
+              dose_auto: false,
+              options: med
+                ? doseOptionsFor(med, rx.species || "")
+                : [],
+            };
+          })
         : [blankItem()]
     );
     setViewRx(null);
@@ -1006,8 +1124,12 @@ export default function PrescriptionPage() {
   }
 
   function selectMedicineForItem(itemKey: number, medicine: any) {
-    const options = doseOptionsFor(medicine, form?.species || "");
-    const first = options[0] || null;
+    const auto = autoDoseFor(
+      medicine,
+      form?.species || "",
+      form?.body_weight || "",
+      form?.age_avg_wt || ""
+    );
     setItems((prev) =>
       prev.map((it) =>
         it.key === itemKey
@@ -1015,36 +1137,85 @@ export default function PrescriptionPage() {
               ...it,
               medicine_id: String(medicine.id),
               medicine_name: medicineDisplayName(medicine),
-              dose_text: first
-                ? composeDose(
-                    first,
-                    first.freq || "",
-                    form?.species || "",
-                    (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
-                  )
-                : doseForMedicine(medicine, form?.species || ""),
+              medicine_form: medicine.form || "",
+              dose_text: auto.dose_text,
               search: medicineDisplayName(medicine),
               showSuggestions: false,
-              options,
-              optionIdx: 0,
-              freq: first?.freq || "",
+              options: auto.options,
+              optionIdx: auto.optionIdx,
+              freq: auto.freq,
+              dose_auto: true,
             }
           : it
       )
     );
   }
 
-  function applyDoseOption(it: RxItem, optionIdx: number, freq: string) {
+  // On Process (Step 1 -> pad): recompute every auto dose under the
+  // category + body weight now in the form. Hand-edited dose lines
+  // (dose_auto false) are left exactly as written.
+  function refreshAutoDoses() {
+    if (!form) return;
+    setItems((prev) =>
+      prev.map((it) => {
+        if (!it.medicine_id) return it;
+        const med = medicines.find(
+          (m: any) => String(m.id) === String(it.medicine_id)
+        );
+        if (!med) return it;
+        if (!it.dose_auto && it.dose_text.trim() !== "") {
+          // Keep the written dose; only restore its dropdown options
+          // for the current category.
+          return { ...it, options: doseOptionsFor(med, form.species) };
+        }
+        const auto = autoDoseFor(
+          med,
+          form.species,
+          form.body_weight,
+          form.age_avg_wt
+        );
+        return {
+          ...it,
+          ...auto,
+          medicine_form: med.form || it.medicine_form,
+          dose_auto: true,
+        };
+      })
+    );
+  }
+
+  function focusDose(itemKey: number) {
+    window.setTimeout(() => {
+      const el = document.querySelector(
+        `[data-dose-input="${itemKey}"]`
+      ) as HTMLTextAreaElement | null;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    }, 50);
+  }
+
+  function applyDoseOption(
+    it: RxItem,
+    optionIdx: number,
+    freq: string,
+    days: number | null
+  ) {
     const option = it.options[optionIdx] || null;
     updateItem(it.key, {
       optionIdx,
       freq,
+      days,
+      dose_auto: true,
       dose_text: option
         ? composeDose(
             option,
             freq,
             form?.species || "",
-            (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
+            form?.body_weight
+              ? `${form.body_weight} kg`
+              : form?.age_avg_wt || "",
+            days,
+            it.medicine_form
           )
         : it.dose_text,
     });
@@ -1131,7 +1302,7 @@ export default function PrescriptionPage() {
         // Legacy rule: editing an old row with no creator stamps the
         // editor as creator.
         if (!form.created_by) payload.created_by = currentUserId || null;
-        const { data, error } = await rawSupabase
+        const { data, error } = await rxSupabase
           .from("prescriptions")
           .update(payload)
           .eq("id", form.id)
@@ -1144,7 +1315,7 @@ export default function PrescriptionPage() {
           )
         );
       } else {
-        const { data, error } = await rawSupabase
+        const { data, error } = await rxSupabase
           .from("prescriptions")
           .insert([{ ...payload, created_by: currentUserId || null }])
           .select()
@@ -1166,20 +1337,20 @@ export default function PrescriptionPage() {
       // so a failure midway cannot lose the medicines.
       let oldItemIds: any[] = [];
       if (form.id != null) {
-        const { data: oldItems } = await rawSupabase
+        const { data: oldItems } = await rxSupabase
           .from("prescription_items")
           .select("id")
           .eq("prescription_id", form.id);
         oldItemIds = (oldItems || []).map((r: any) => r.id);
       }
-      const { error: itemError } = await rawSupabase
+      const { error: itemError } = await rxSupabase
         .from("prescription_items")
         .insert(itemRows);
       if (itemError) {
         if (form.id == null && prescriptionId != null) {
           // Roll back the just-created prescription so pressing Save
           // again does not create a duplicate.
-          await rawSupabase
+          await rxSupabase
             .from("prescriptions")
             .delete()
             .eq("id", prescriptionId);
@@ -1196,7 +1367,7 @@ export default function PrescriptionPage() {
         return;
       }
       if (oldItemIds.length > 0) {
-        await rawSupabase
+        await rxSupabase
           .from("prescription_items")
           .delete()
           .in("id", oldItemIds);
@@ -1223,7 +1394,7 @@ export default function PrescriptionPage() {
       )
     )
       return;
-    const { error } = await rawSupabase
+    const { error } = await rxSupabase
       .from("prescriptions")
       .delete()
       .eq("id", rx.id);
@@ -1263,6 +1434,40 @@ export default function PrescriptionPage() {
 
   const padRef = useRef<HTMLDivElement | null>(null);
 
+  // Keyboard flow (PC): Alt+A = add medicine, Ctrl+Enter = process /
+  // save, Ctrl+S = save. Medicine search: ↑ ↓ + Enter to select.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey && (e.key === "a" || e.key === "A")) {
+        if (viewMode === "pad") {
+          e.preventDefault();
+          const item = blankItem();
+          setItems((prev) => [...prev, item]);
+          window.setTimeout(() => {
+            const el = document.querySelector(
+              `[data-med-input="${item.key}"]`
+            ) as HTMLInputElement | null;
+            el?.focus();
+          }, 50);
+        }
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key === "s" || e.key === "S" || e.key === "Enter")
+      ) {
+        const btn = document.getElementById(
+          viewMode === "pad" ? "rx-save-btn" : "rx-process-btn"
+        ) as HTMLButtonElement | null;
+        if (btn && !btn.disabled) {
+          e.preventDefault();
+          btn.click();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
+
   // Render the pad as a JPG photo for sharing (WhatsApp etc.).
   // Editing controls (Add Medicine, remove ×, suggestions) and input
   // placeholders are excluded — only the prescription itself shares.
@@ -1279,12 +1484,27 @@ export default function PrescriptionPage() {
       ),
   };
 
+  // Placeholder hints (Signs/Symptoms, Tentative Diagnosis, advice,
+  // dose) show only while writing. In JPG/Share they must not appear:
+  // blank stays blank. Clear placeholders during capture, restore after.
+  function clearPlaceholders(): () => void {
+    if (!padRef.current) return () => {};
+    const fields = Array.from(
+      padRef.current.querySelectorAll("input, textarea")
+    ) as (HTMLInputElement | HTMLTextAreaElement)[];
+    const saved = fields.map((f) => f.placeholder);
+    fields.forEach((f) => (f.placeholder = ""));
+    return () => fields.forEach((f, i) => (f.placeholder = saved[i]));
+  }
+
   async function padJpegBlob(): Promise<Blob | null> {
     if (!padRef.current) return null;
     padRef.current.classList.add("pad-capturing");
+    const restore = clearPlaceholders();
     try {
       return await toBlob(padRef.current, captureOptions);
     } finally {
+      restore();
       padRef.current.classList.remove("pad-capturing");
     }
   }
@@ -1294,9 +1514,11 @@ export default function PrescriptionPage() {
       let dataUrl: string | null = null;
       if (padRef.current) {
         padRef.current.classList.add("pad-capturing");
+        const restore = clearPlaceholders();
         try {
           dataUrl = await toJpeg(padRef.current, captureOptions);
         } finally {
+          restore();
           padRef.current.classList.remove("pad-capturing");
         }
       }
@@ -1422,7 +1644,15 @@ export default function PrescriptionPage() {
       </div>
     );
     return (
-      <PadScaler defaultZoom={editable ? 1.5 : 1}>
+      <PadScaler
+        defaultZoom={
+          editable &&
+          typeof window !== "undefined" &&
+          window.innerWidth < 768
+            ? 1.5
+            : 1
+        }
+      >
       <div
         ref={padRef}
         className="relative bg-white border border-slate-300 shadow-md w-[794px] h-[1123px] flex flex-col text-slate-900 overflow-hidden"
@@ -1538,6 +1768,7 @@ export default function PrescriptionPage() {
                           <div className="relative flex-1">
                             <input
                               type="text"
+                              data-med-input={it.key}
                               value={it.search}
                               onChange={(e) =>
                                 updateItem(it.key, {
@@ -1545,8 +1776,47 @@ export default function PrescriptionPage() {
                                   medicine_name: e.target.value,
                                   medicine_id: "",
                                   showSuggestions: true,
+                                  highlightIdx: 0,
+                                  options: [],
+                                  freq: "",
+                                  dose_auto: false,
                                 })
                               }
+                              onKeyDown={(e) => {
+                                if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  updateItem(it.key, {
+                                    showSuggestions: true,
+                                    highlightIdx: Math.min(
+                                      it.highlightIdx + 1,
+                                      Math.max(suggestions.length - 1, 0)
+                                    ),
+                                  });
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  updateItem(it.key, {
+                                    highlightIdx: Math.max(
+                                      it.highlightIdx - 1,
+                                      0
+                                    ),
+                                  });
+                                } else if (
+                                  e.key === "Enter" &&
+                                  it.showSuggestions &&
+                                  suggestions.length > 0
+                                ) {
+                                  e.preventDefault();
+                                  const m =
+                                    suggestions[it.highlightIdx] ||
+                                    suggestions[0];
+                                  selectMedicineForItem(it.key, m);
+                                  focusDose(it.key);
+                                } else if (e.key === "Escape") {
+                                  updateItem(it.key, {
+                                    showSuggestions: false,
+                                  });
+                                }
+                              }}
                               onFocus={() =>
                                 updateItem(it.key, {
                                   showSuggestions: true,
@@ -1567,14 +1837,20 @@ export default function PrescriptionPage() {
                             {it.showSuggestions &&
                               suggestions.length > 0 && (
                                 <div className="pad-no-capture absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                                  {suggestions.map((m: any) => (
+                                  {suggestions.map((m: any, si: number) => (
                                     <button
                                       key={m.id}
                                       type="button"
-                                      onClick={() =>
-                                        selectMedicineForItem(it.key, m)
-                                      }
-                                      className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        selectMedicineForItem(it.key, m);
+                                        focusDose(it.key);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 ${
+                                        si === it.highlightIdx
+                                          ? "bg-emerald-100"
+                                          : "hover:bg-emerald-50"
+                                      }`}
                                     >
                                       <span className="block text-xs font-bold text-emerald-700">
                                         {m.trade_name}
@@ -1595,6 +1871,62 @@ export default function PrescriptionPage() {
                                 </div>
                               )}
                           </div>
+                          {it.medicine_id &&
+                            (() => {
+                              const current = medicines.find(
+                                (m: any) =>
+                                  String(m.id) === String(it.medicine_id)
+                              );
+                              const generic = String(
+                                current?.generic_name || ""
+                              )
+                                .trim()
+                                .toLowerCase();
+                              if (!generic) return null;
+                              const alternates = medicines.filter(
+                                (m: any) =>
+                                  String(m.id) !==
+                                    String(it.medicine_id) &&
+                                  String(m.generic_name || "")
+                                    .trim()
+                                    .toLowerCase() === generic
+                              );
+                              return (
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    const m = medicines.find(
+                                      (x: any) =>
+                                        String(x.id) === e.target.value
+                                    );
+                                    if (m) {
+                                      selectMedicineForItem(it.key, m);
+                                      focusDose(it.key);
+                                    }
+                                  }}
+                                  className="pad-no-capture text-[11px] border border-violet-300 bg-violet-50 text-violet-800 rounded px-1 py-0.5 outline-none w-[132px] shrink-0"
+                                  title="Alternate brand (same generic)"
+                                >
+                                  <option value="">
+                                    Alternate brand ▾
+                                  </option>
+                                  {alternates.length === 0 ? (
+                                    <option value="" disabled>
+                                      No alternate brand yet
+                                    </option>
+                                  ) : (
+                                    alternates.map((m: any) => (
+                                      <option key={m.id} value={m.id}>
+                                        {medicineDisplayName(m)}
+                                        {m.company
+                                          ? ` — ${m.company}`
+                                          : ""}
+                                      </option>
+                                    ))
+                                  )}
+                                </select>
+                              );
+                            })()}
                           <button
                             type="button"
                             onClick={() =>
@@ -1617,10 +1949,12 @@ export default function PrescriptionPage() {
                     {editable ? (
                       <div className="flex items-start gap-1.5 pl-9 pr-1">
                         <textarea
+                          data-dose-input={it.key}
                           value={it.dose_text}
                           onChange={(e) =>
                             updateItem(it.key, {
                               dose_text: e.target.value,
+                              dose_auto: false,
                             })
                           }
                           rows={2}
@@ -1636,7 +1970,8 @@ export default function PrescriptionPage() {
                                   applyDoseOption(
                                     it,
                                     Number(e.target.value),
-                                    it.freq
+                                    it.freq,
+                                    it.days
                                   )
                                 }
                                 className="text-[11px] border border-emerald-300 bg-emerald-50 text-emerald-800 rounded px-1 py-0.5 outline-none w-[118px]"
@@ -1646,11 +1981,13 @@ export default function PrescriptionPage() {
                                   <option key={oi} value={oi}>
                                     {oi === it.optionIdx
                                       ? "Choose alternate ▾"
-                                      : composeDose(
+                                      : doseAmountText(
                                           op,
-                                          it.freq,
                                           form?.species || "",
-                                          (form?.body_weight ? `${form.body_weight} kg` : form?.age_avg_wt || "")
+                                          form?.body_weight
+                                            ? `${form.body_weight} kg`
+                                            : form?.age_avg_wt || "",
+                                          it.medicine_form
                                         )}
                                   </option>
                                 ))}
@@ -1662,7 +1999,8 @@ export default function PrescriptionPage() {
                                 applyDoseOption(
                                   it,
                                   it.optionIdx,
-                                  e.target.value
+                                  e.target.value,
+                                  it.days
                                 )
                               }
                               className="text-[11px] border border-sky-300 bg-sky-50 text-sky-800 rounded px-1 py-0.5 outline-none w-[92px]"
@@ -1671,6 +2009,28 @@ export default function PrescriptionPage() {
                               {FREQ_OPTIONS.map(([v, label]) => (
                                 <option key={v} value={v}>
                                   {v === "" ? "সময় ▾" : label}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={it.days ?? ""}
+                              onChange={(e) =>
+                                applyDoseOption(
+                                  it,
+                                  it.optionIdx,
+                                  it.freq,
+                                  e.target.value
+                                    ? Number(e.target.value)
+                                    : null
+                                )
+                              }
+                              className="text-[11px] border border-amber-300 bg-amber-50 text-amber-800 rounded px-1 py-0.5 outline-none w-[76px]"
+                              title="Duration"
+                            >
+                              <option value="">মেয়াদ ▾</option>
+                              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((d) => (
+                                <option key={d} value={d}>
+                                  {bnNum(d)} দিন
                                 </option>
                               ))}
                             </select>
@@ -1691,9 +2051,16 @@ export default function PrescriptionPage() {
             {editable && (
               <button
                 type="button"
-                onClick={() =>
-                  setItems((prev) => [...prev, blankItem()])
-                }
+                onClick={() => {
+                  const item = blankItem();
+                  setItems((prev) => [...prev, item]);
+                  window.setTimeout(() => {
+                    const el = document.querySelector(
+                      `[data-med-input="${item.key}"]`
+                    ) as HTMLInputElement | null;
+                    el?.focus();
+                  }, 50);
+                }}
                 className="pad-no-capture mt-2 ml-14 inline-flex items-center gap-1.5 border border-dashed border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
               >
                 <FaPlus size={11} /> Add Medicine
@@ -1915,7 +2282,18 @@ export default function PrescriptionPage() {
         )}
 
         {viewMode === "info" && form && (
-          <div className="bg-white border border-slate-300 rounded-xl shadow-sm p-3.5 space-y-3">
+          <div
+            className="bg-white border border-slate-300 rounded-xl shadow-sm p-3.5 space-y-3"
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  (e.target as HTMLElement).tagName === "INPUT"
+                ) {
+                  e.preventDefault();
+                  document.getElementById("rx-process-btn")?.click();
+                }
+              }}
+            >
             <h2 className="text-sm font-bold text-slate-800">
               {form.id != null ? "Edit Prescription" : "New Prescription"} —
               Step 1: Farmer & Farm Info
@@ -1972,7 +2350,8 @@ export default function PrescriptionPage() {
                           <button
                             key={f.id}
                             type="button"
-                            onClick={() => {
+                            onMouseDown={(e) => {
+                              e.preventDefault();
                               applyFarmerToForm(String(f.id));
                               setShowFarmerSuggestions(false);
                             }}
@@ -2121,6 +2500,7 @@ export default function PrescriptionPage() {
                 Cancel
               </button>
               <button
+                id="rx-process-btn"
                 onClick={() => {
                   if (!form.owner_name.trim()) {
                     alert(
@@ -2145,6 +2525,7 @@ export default function PrescriptionPage() {
                     );
                     return;
                   }
+                  refreshAutoDoses();
                   setViewMode("pad");
                 }}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded text-xs font-semibold"
@@ -2191,6 +2572,7 @@ export default function PrescriptionPage() {
                   <FaPrint size={11} /> Print
                 </button>
                 <button
+                  id="rx-save-btn"
                   onClick={handleSave}
                   disabled={saving}
                   className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-1.5 rounded-lg text-xs font-semibold"

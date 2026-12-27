@@ -13,6 +13,32 @@ export const rawSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
+// Prescription + Medicine data lives in its own Supabase project
+// ("Prescription and Medicine") so the growing medicine database
+// stays separate from the farm app database. Farmer/user data
+// stays on the main client above.
+const rxSupabaseUrl =
+  import.meta.env.VITE_RX_SUPABASE_URL ||
+  "https://jiqcfywzdhyinwbxdizm.supabase.co";
+const rxSupabaseKey =
+  import.meta.env.VITE_RX_SUPABASE_ANON_KEY ||
+  "sb_publishable_K32Z2JO266WOq7kKB7jprg_BtLswTog";
+
+export const rxSupabase = createClient(rxSupabaseUrl, rxSupabaseKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+export const RX_TABLES = [
+  "medicines",
+  "generics",
+  "prescriptions",
+  "prescription_items",
+];
+
+export function clientForTable(table: string): any {
+  return RX_TABLES.includes(table) ? rxSupabase : rawSupabase;
+}
+
 export const SYNC_TABLES = [
   "users",
   "companies",
@@ -69,7 +95,7 @@ async function fetchFullTable(table: string): Promise<any[] | null> {
   const all: any[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE;
-    const { data, error } = await rawSupabase
+    const { data, error } = await clientForTable(table)
       .from(table)
       .select("*")
       .range(from, from + PAGE_SIZE - 1);
@@ -137,7 +163,7 @@ export async function processMutationQueue(): Promise<void> {
 
     for (const item of queue) {
       try {
-        let query: any = rawSupabase.from(item.table);
+        let query: any = clientForTable(item.table).from(item.table);
 
         if (item.action === "insert" || item.action === "upsert") {
           const rows = Array.isArray(item.payload)
@@ -514,7 +540,7 @@ class OfflineQueryBuilder {
 
       if (navigator.onLine) {
         try {
-          let q: any = rawSupabase
+          let q: any = clientForTable(this.table)
             .from(this.table)
             .select(this.selectQuery, this.selectOpts);
           q = this.applyFiltersToSupabaseQuery(q);
@@ -567,7 +593,7 @@ class OfflineQueryBuilder {
     // =====================================
     if (navigator.onLine) {
       try {
-        let q: any = rawSupabase.from(this.table);
+        let q: any = clientForTable(this.table).from(this.table);
         if (this.action === "insert") q = q.insert(this.payload).select();
         else if (this.action === "upsert")
           q = q.upsert(this.payload, this.upsertOpts).select();

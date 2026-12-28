@@ -1815,8 +1815,8 @@ export default function PrescriptionPage() {
                               it.generic_name
                                 ? {
                                     width: `${
-                                      String(it.search || "").length * 8.6 +
-                                      16
+                                      String(it.search || "").length * 7.3 +
+                                      10
                                     }px`,
                                     maxWidth: "55%",
                                   }

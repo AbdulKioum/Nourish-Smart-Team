@@ -1811,17 +1811,7 @@ export default function PrescriptionPage() {
                                 ? "relative shrink-0"
                                 : "relative flex-1"
                             }
-                            style={
-                              it.generic_name
-                                ? {
-                                    width: `${
-                                      String(it.search || "").length * 7.3 +
-                                      10
-                                    }px`,
-                                    maxWidth: "55%",
-                                  }
-                                : undefined
-                            }
+                            style={undefined}
                           >
                             <input
                               type="text"
@@ -1890,7 +1880,16 @@ export default function PrescriptionPage() {
                                 )
                               }
                               placeholder="Medicine name — type to search"
-                              className="w-full bg-transparent outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                              className="bg-transparent outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                              style={
+                                {
+                                  fieldSizing: "content",
+                                  minWidth: it.generic_name
+                                    ? "40px"
+                                    : "100%",
+                                  maxWidth: "100%",
+                                } as React.CSSProperties
+                              }
                             />
                             {it.showSuggestions &&
                               suggestions.length > 0 && (

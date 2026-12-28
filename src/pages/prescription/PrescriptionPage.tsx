@@ -2137,11 +2137,6 @@ export default function PrescriptionPage() {
                                 </div>
                               )}
                           </div>
-                          {it.generic_name && (
-                            <span className="text-[9px] leading-tight text-slate-500 shrink min-w-0 truncate">
-                              ({shortGeneric(it.generic_name)})
-                            </span>
-                          )}
                           {(it.show_alt || it.alt_name) && (
                             <span className="relative shrink-0 flex items-baseline gap-1">
                               <span className="font-bold text-[15px]">/</span>
@@ -2171,17 +2166,31 @@ export default function PrescriptionPage() {
                                 const aq = String(it.alt_search || "")
                                   .trim()
                                   .toLowerCase();
-                                if (!aq || it.alt_search === it.alt_name)
+                                if (it.alt_search === it.alt_name && aq)
                                   return null;
+                                const cur = medicines.find(
+                                  (m: any) =>
+                                    String(m.id) === String(it.medicine_id)
+                                );
                                 const alts = medicines
                                   .filter((m: any) =>
-                                    [m.trade_name, m.generic_name, m.company]
-                                      .filter(Boolean)
-                                      .some((v: any) =>
-                                        String(v)
-                                          .toLowerCase()
-                                          .includes(aq)
-                                      )
+                                    aq
+                                      ? [m.trade_name, m.generic_name, m.company]
+                                          .filter(Boolean)
+                                          .some((v: any) =>
+                                            String(v)
+                                              .toLowerCase()
+                                              .includes(aq)
+                                          )
+                                      : cur &&
+                                        String(m.id) !== String(cur.id) &&
+                                        (String(m.generic_name || "")
+                                          .trim()
+                                          .toLowerCase() ===
+                                          String(cur.generic_name || "")
+                                            .trim()
+                                            .toLowerCase() ||
+                                          sameCategory(cur, m))
                                   )
                                   .sort(
                                     (a: any, b: any) =>
@@ -2228,6 +2237,11 @@ export default function PrescriptionPage() {
                                   </span>
                                 );
                               })()}
+                            </span>
+                          )}
+                          {it.generic_name && (
+                            <span className="text-[9px] leading-tight text-slate-500 shrink min-w-0 truncate">
+                              ({shortGeneric(it.generic_name)})
                             </span>
                           )}
                           {it.medicine_id &&

@@ -1799,7 +1799,24 @@ export default function PrescriptionPage() {
                       </span>
                       {editable ? (
                         <>
-                          <div className="relative flex-1">
+                          <div
+                            className={
+                              it.generic_name
+                                ? "relative shrink-0"
+                                : "relative flex-1"
+                            }
+                            style={
+                              it.generic_name
+                                ? {
+                                    width: `${Math.max(
+                                      String(it.search || "").length + 2,
+                                      8
+                                    )}ch`,
+                                    maxWidth: "55%",
+                                  }
+                                : undefined
+                            }
+                          >
                             <input
                               type="text"
                               data-med-input={it.key}
@@ -1871,7 +1888,7 @@ export default function PrescriptionPage() {
                             />
                             {it.showSuggestions &&
                               suggestions.length > 0 && (
-                                <div className="pad-no-capture absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                <div className="pad-no-capture absolute z-30 left-0 min-w-[280px] mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
                                   {suggestions.map((m: any, si: number) => (
                                     <button
                                       key={m.id}

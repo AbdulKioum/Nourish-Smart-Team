@@ -509,9 +509,9 @@ function medicineDisplayName(medicine: any): string {
 // antiviral, respiratory stimulant, ...). Alternates include the
 // same category from other companies, not only the same generic.
 const CATEGORY_GROUPS: [string, RegExp][] = [
-  ["Liver Tonic", /liver|hepat/],
-  ["Kidney Tonic", /kidney|renal/],
-  ["Immunomodulator", /immuno/],
+  ["Liver Tonic", /liver tonic|hepatotonic|hepatoprotect/],
+  ["Kidney Tonic", /kidney tonic|renal tonic|nephro/],
+  ["Immunomodulator", /immunomodul|immune booster|immunostimul/],
   ["Antiviral", /antiviral/],
   ["Respiratory", /respiratory/],
   ["Rumen Tonic", /rumen/],
@@ -529,7 +529,8 @@ const CATEGORY_GROUPS: [string, RegExp][] = [
   ["Feed Supplement", /feed supplement|premix/],
 ];
 function categoryGroups(m: any): string[] {
-  const t = `${m?.therapeutic_class || ""} ${m?.generic_name || ""}`.toLowerCase();
+  if (m?.type === "vaccine") return [];
+  const t = `${m?.therapeutic_class || ""}`.toLowerCase();
   return CATEGORY_GROUPS.filter(([, re]) => re.test(t)).map(([n]) => n);
 }
 function sameCategory(a: any, b: any): boolean {

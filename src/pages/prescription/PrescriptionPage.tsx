@@ -410,6 +410,18 @@ function medicineDisplayName(medicine: any): string {
     : name;
 }
 
+// Tiny generic label beside the medicine name: up to 3 components,
+// then "+ N more" for longer combinations.
+function shortGeneric(generic: string): string {
+  const parts = String(generic || "")
+    .split(/\s*[+,]\s*/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length <= 3) return parts.join(" + ");
+  return `${parts.slice(0, 3).join(" + ")} + ${parts.length - 3} more`;
+}
+
 function todayIso(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -470,6 +482,7 @@ type RxItem = {
   medicine_id: string;
   medicine_name: string;
   medicine_form: string;
+  generic_name: string;
   dose_text: string;
   search: string;
   showSuggestions: boolean;
@@ -914,6 +927,7 @@ export default function PrescriptionPage() {
       medicine_id: "",
       medicine_name: "",
       medicine_form: "",
+      generic_name: "",
       dose_text: "",
       search: "",
       showSuggestions: false,
@@ -955,6 +969,7 @@ export default function PrescriptionPage() {
           medicine_id: String(prefillMedicine.id),
           medicine_name: medicineDisplayName(prefillMedicine),
           medicine_form: prefillMedicine.form || "",
+          generic_name: prefillMedicine.generic_name || "",
           // Category/weight are chosen in Step 1 after this prefill,
           // so the dose is composed on Process (see refreshAutoDoses).
           dose_text: "",
@@ -1027,7 +1042,13 @@ export default function PrescriptionPage() {
       alert(error.message || "Failed to load prescription items.");
       return [];
     }
-    return data || [];
+    return (data || []).map((it: any) => ({
+      ...it,
+      generic_name:
+        medicines.find(
+          (m: any) => String(m.id) === String(it.medicine_id)
+        )?.generic_name || "",
+    }));
   }
 
   async function openView(rx: any) {
@@ -1107,6 +1128,7 @@ export default function PrescriptionPage() {
                 it.medicine_id != null ? String(it.medicine_id) : "",
               medicine_name: it.medicine_name || "",
               medicine_form: med?.form || "",
+              generic_name: med?.generic_name || "",
               dose_text: it.dose_text || "",
               search: it.medicine_name || "",
               // Saved dose text is kept as-is (not auto), but the
@@ -1138,6 +1160,7 @@ export default function PrescriptionPage() {
               medicine_id: String(medicine.id),
               medicine_name: medicineDisplayName(medicine),
               medicine_form: medicine.form || "",
+              generic_name: medicine.generic_name || "",
               dose_text: auto.dose_text,
               search: medicineDisplayName(medicine),
               showSuggestions: false,
@@ -1411,7 +1434,17 @@ export default function PrescriptionPage() {
   async function handlePrint(rx: any, knownItems?: any[]) {
     const list = knownItems || (await loadItems(rx.id));
     setPrintRx(rx);
-    setPrintItems(list);
+    setPrintItems(
+      list.map((it: any) => ({
+        ...it,
+        generic_name:
+          it.generic_name ||
+          medicines.find(
+            (m: any) => String(m.id) === String(it.medicine_id)
+          )?.generic_name ||
+          "",
+      }))
+    );
     window.setTimeout(() => window.print(), 150);
   }
 
@@ -1425,6 +1458,7 @@ export default function PrescriptionPage() {
         .filter((it) => it.medicine_name.trim() !== "")
         .map((it) => ({
           medicine_name: it.medicine_name,
+          generic_name: it.generic_name,
           dose_text: it.dose_text,
         }))
     );
@@ -1775,6 +1809,7 @@ export default function PrescriptionPage() {
                                   search: e.target.value,
                                   medicine_name: e.target.value,
                                   medicine_id: "",
+                                  generic_name: "",
                                   showSuggestions: true,
                                   highlightIdx: 0,
                                   options: [],
@@ -1871,6 +1906,11 @@ export default function PrescriptionPage() {
                                 </div>
                               )}
                           </div>
+                          {it.generic_name && (
+                            <span className="text-[9px] leading-tight text-slate-500 shrink-0 max-w-[150px]">
+                              ({shortGeneric(it.generic_name)})
+                            </span>
+                          )}
                           {it.medicine_id &&
                             (() => {
                               const current = medicines.find(
@@ -1943,6 +1983,11 @@ export default function PrescriptionPage() {
                       ) : (
                         <span className="flex-1 border-b border-dotted border-slate-400 px-1 py-0.5 text-[15px] font-bold">
                           {it.medicine_name || ""}
+                          {it.generic_name && (
+                            <span className="ml-1.5 text-[9px] font-normal text-slate-500">
+                              ({shortGeneric(it.generic_name)})
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>
@@ -2773,6 +2818,11 @@ export default function PrescriptionPage() {
                       <li key={it.id ?? idx}>
                         <span className="font-bold">
                           {idx + 1}. {it.medicine_name}
+                          {it.generic_name && (
+                            <span className="ml-1 text-[8px] font-normal text-slate-500">
+                              ({shortGeneric(it.generic_name)})
+                            </span>
+                          )}
                         </span>
                         {it.dose_text && (
                           <span className="block pl-5 whitespace-pre-wrap">

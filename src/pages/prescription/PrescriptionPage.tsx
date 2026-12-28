@@ -270,17 +270,98 @@ function parseWeightKg(ageAvgWt: string, speciesText: string): number {
   return standardWeightKg(speciesText);
 }
 
+// Standard bird weight (kg) by age in weeks, for flock weight-based
+// doses (toltrazuril). Layer/Sonali slower, broiler faster.
+// DB overrides from bird_standard_weights (Prescription database),
+// loaded once; hardcoded tables below are the offline fallback.
+let birdWeightOverrides: Record<string, Record<number, number>> = {};
+async function loadBirdStandardWeights() {
+  try {
+    const { data } = await rxSupabase
+      .from("bird_standard_weights")
+      .select("category,age_weeks,weight_kg");
+    if (Array.isArray(data)) {
+      const map: Record<string, Record<number, number>> = {};
+      data.forEach((r: any) => {
+        const key = String(r.category || "").toLowerCase();
+        if (!map[key]) map[key] = {};
+        map[key][Number(r.age_weeks)] = Number(r.weight_kg);
+      });
+      birdWeightOverrides = map;
+    }
+  } catch {}
+}
+
+function standardBirdWeightKg(speciesText: string, ageText: string): number {
+  const s = String(speciesText || "").toLowerCase();
+  const m = String(ageText || "").match(/(\d+(?:\.\d+)?)/);
+  let weeks = m ? Number(m[1]) : 0;
+  if (/day|দিন/.test(String(ageText || "").toLowerCase())) weeks = weeks / 7;
+  if (/month|মাস/.test(String(ageText || "").toLowerCase())) weeks = weeks * 4.3;
+  if (!weeks) return 0;
+  const broiler = [0.06,0.204,0.512,0.978,1.567,2.226,2.9,3.5]; // Nourish Doctors broiler_standards (day 1/7/14/21/28/35)
+  const layer = [0.04,0.062,0.118,0.174,0.246,0.338,0.441,0.543,0.636,0.728,0.82,0.912,1.01,1.107,1.194,1.281,1.368,1.445,1.497,1.525,1.595,1.65,1.695,1.73,1.73,1.775,1.79,1.8,1.809,1.817,1.824]; // Nourish Doctors layer max weightndards, Shaver Brown mid weight
+  const sonali = [0.04,0.09,0.17,0.27,0.4,0.55,0.72,0.9,1.05,1.2,1.35,1.5];
+  const deshi = [0.03,0.05,0.08,0.12,0.17,0.23,0.3,0.38,0.45,0.53,0.6,0.68,0.75,0.82,0.88,0.94,1.0,1.05,1.1,1.15,1.2];
+  const table = /broiler/.test(s) ? broiler : /sonali/.test(s) ? sonali : /deshi|দেশি/.test(s) ? deshi : layer;
+  const idx = Math.min(Math.max(Math.round(weeks), 0), table.length - 1);
+  const catKey = /broiler/.test(s)
+    ? "broiler"
+    : /sonali/.test(s)
+    ? "sonali"
+    : /deshi|দেশি/.test(s)
+    ? "deshi chicken"
+    : "layer";
+  const override = birdWeightOverrides[catKey];
+  if (override) {
+    const ages = Object.keys(override).map(Number).sort((a, b) => a - b);
+    const nearest = ages.reduce((best, a) =>
+      Math.abs(a - weeks) < Math.abs(best - weeks) ? a : best
+    );
+    if (override[nearest]) return override[nearest];
+  }
+  return table[idx];
+}
+
 // Dose amount part only, e.g. "১ মিলি/২ লিটার পানিতে" or the
 // weight-calculated "২০ মিলি মাংসে". Alternate dropdown shows this.
 function doseAmountText(
   option: any,
   speciesText: string,
   ageAvgWt: string,
-  medicineForm?: string
+  medicineForm?: string,
+  flock?: { quantity: string; age: string; avgWeight?: string }
 ): string {
   if (!option) return "";
   let text = String(option.text_bn || "");
   const cat = speciesCategory(speciesText);
+  // Flock weight-based dose (toltrazuril): quantity x standard bird
+  // weight by age -> total ml for the flock.
+  const flockPerKg =
+    option.flock_ml_per_kg ||
+    (option.per_kg_amount &&
+    option.per_kg &&
+    ["মিলি", "গ্রাম", "বোলাস", "ট্যাবলেট"].includes(option.unit_bn) &&
+    !/injection/i.test(String(medicineForm || ""))
+      ? option.per_kg_amount / option.per_kg
+      : 0);
+  if (cat === "poultry" && flockPerKg) {
+    const qty = Number(String(flock?.quantity || "").replace(/[^\d.]/g, ""));
+    const perBird =
+      Number(flock?.avgWeight) > 0
+        ? Number(flock?.avgWeight) / 1000
+        : standardBirdWeightKg(speciesText, flock?.age || "");
+    if (qty > 0 && perBird > 0) {
+      const totalKg = qty * perBird;
+      const total = totalKg * flockPerKg;
+      const unit = option.flock_unit || option.unit_bn || "মিলি";
+      const totalText = bnNum(
+        total >= 10 ? Math.round(total) : Math.round(total * 10) / 10
+      );
+      return `মোট ${totalText} ${unit} পানিতে মিশিয়ে`;
+    }
+    return text;
+  }
   if (
     option.per_kg_amount &&
     option.per_kg &&
@@ -328,11 +409,12 @@ function composeDose(
   speciesText: string,
   ageAvgWt: string,
   daysOverride?: number | null,
-  medicineForm?: string
+  medicineForm?: string,
+  flock?: { quantity: string; age: string; avgWeight?: string }
 ): string {
   if (!option) return "";
   const parts = [
-    doseAmountText(option, speciesText, ageAvgWt, medicineForm),
+    doseAmountText(option, speciesText, ageAvgWt, medicineForm, flock),
   ];
   const fl = freqLabel(freq || option.freq || "");
   if (fl && fl !== "—") parts.push(fl);
@@ -360,7 +442,8 @@ function autoDoseFor(
   medicine: any,
   species: string,
   bodyWeight: string,
-  ageAvgWt: string
+  ageAvgWt: string,
+  flock?: { quantity: string; age: string; avgWeight?: string }
 ): {
   dose_text: string;
   options: any[];
@@ -378,7 +461,8 @@ function autoDoseFor(
           species,
           bodyWeight ? `${bodyWeight} kg` : ageAvgWt || "",
           undefined,
-          medicine?.form || ""
+          medicine?.form || "",
+          flock
         )
       : doseForMedicine(medicine, species),
     options,
@@ -420,14 +504,80 @@ function medicineDisplayName(medicine: any): string {
 
 // Tiny generic label beside the medicine name: up to 3 components,
 // then "+ N more" for longer combinations.
+// Common product categories where composition differs by company but
+// the work is the same (liver tonic, kidney tonic, immunomodulator,
+// antiviral, respiratory stimulant, ...). Alternates include the
+// same category from other companies, not only the same generic.
+const CATEGORY_GROUPS: [string, RegExp][] = [
+  ["Liver Tonic", /liver|hepat/],
+  ["Kidney Tonic", /kidney|renal/],
+  ["Immunomodulator", /immuno/],
+  ["Antiviral", /antiviral/],
+  ["Respiratory", /respiratory/],
+  ["Rumen Tonic", /rumen/],
+  ["Metabolic Tonic", /metabolic/],
+  ["Toxin Binder", /toxin binder/],
+  ["Probiotic", /probiotic/],
+  ["Enzyme", /enzyme/],
+  ["Electrolyte", /electrolyte/],
+  ["Antacid / Digestive", /antacid|digestive|carminative/],
+  ["Appetizer", /appetizer|appetiser/],
+  ["Haematinic", /haematinic|hematinic/],
+  ["Uterine Tonic", /uterine|uterotonic/],
+  ["Galactagogue", /galactagogue|milk booster/],
+  ["Antiseptic / Disinfectant", /antiseptic|disinfectant/],
+  ["Feed Supplement", /feed supplement|premix/],
+];
+function categoryGroups(m: any): string[] {
+  const t = `${m?.therapeutic_class || ""} ${m?.generic_name || ""}`.toLowerCase();
+  return CATEGORY_GROUPS.filter(([, re]) => re.test(t)).map(([n]) => n);
+}
+function sameCategory(a: any, b: any): boolean {
+  const ga = categoryGroups(a);
+  if (!ga.length) return false;
+  const gb = categoryGroups(b);
+  return ga.some((g) => gb.includes(g));
+}
+
+
+// Server caps one response at 1000 rows; page through all medicines.
+async function fetchAllMedicines(): Promise<any[]> {
+  const all: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await rxSupabase
+      .from("medicines")
+      .select("*")
+      .order("trade_name")
+      .range(from, from + 999);
+    if (error || !data?.length) break;
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  return all;
+}
+
+
+// Exact/prefix trade-name matches first, so "zuril" finds Zuril
+// before the many Toltrazuril generics.
+function rankMedicine(m: any, q: string): number {
+  const t = String(m.trade_name || "").toLowerCase();
+  if (t === q) return 0;
+  if (t.startsWith(q)) return 1;
+  if (t.includes(q)) return 2;
+  return 3;
+}
+
 function shortGeneric(generic: string): string {
   const parts = String(generic || "")
     .split(/\s*[+,]\s*/)
     .map((x) => x.trim())
     .filter(Boolean);
   if (parts.length === 0) return "";
-  if (parts.length <= 3) return parts.join(" + ");
-  return `${parts.slice(0, 3).join(" + ")} + ${parts.length - 3} more`;
+  // Long component names: show 2 + "+ N more" so it fits one line.
+  const show =
+    parts.length > 3 && parts.slice(0, 3).join(" + ").length > 42 ? 2 : 3;
+  if (parts.length <= show) return parts.join(" + ");
+  return `${parts.slice(0, show).join(" + ")} + ${parts.length - show} more`;
 }
 
 function todayIso(): string {
@@ -476,7 +626,9 @@ type RxForm = {
   prescription_date: string;
   age_avg_wt: string;
   body_weight: string;
+  avg_weight_bird: string;
   ss: string;
+  pm_lesion: string;
   td: string;
   advice: string;
   doctor_name: string;
@@ -491,6 +643,10 @@ type RxItem = {
   medicine_name: string;
   medicine_form: string;
   generic_name: string;
+  // Second medicine on same serial: "X / Y" (either may be bought).
+  alt_name?: string;
+  alt_search?: string;
+  show_alt?: boolean;
   dose_text: string;
   search: string;
   showSuggestions: boolean;
@@ -788,14 +944,10 @@ export default function PrescriptionPage() {
       supabase.from("farmer_sheds").select("*"),
       // Medicines fresh from server (dose_options must be current);
       // fall back to the offline cache if the fetch fails.
-      rxSupabase
-        .from("medicines")
-        .select("*")
-        .order("trade_name")
-        .then(async (res: any) => {
-          if (!res.error && res.data?.length) return res;
-          return supabase.from("medicines").select("*").order("trade_name");
-        }),
+      fetchAllMedicines().then(async (data) => {
+        if (data.length) return { data, error: null };
+        return supabase.from("medicines").select("*").order("trade_name");
+      }),
       rxSupabase
         .from("prescriptions")
         .select("*")
@@ -841,6 +993,7 @@ export default function PrescriptionPage() {
       setLoadError("");
     }
 
+    loadBirdStandardWeights();
     setFarmers(scopedFarmers);
     setMedicines(loadedMedicines);
     setPrescriptions(loadedRx);
@@ -879,16 +1032,12 @@ export default function PrescriptionPage() {
           // Cached list renders instantly, but medicines (dose_options)
           // must still be refreshed from the server - otherwise a dose
           // updated in the database never appears until a full reload.
-          rxSupabase
-            .from("medicines")
-            .select("*")
-            .order("trade_name")
-            .then((res: any) => {
-              if (!res.error && res.data?.length && !cancelled) {
-                setMedicines(res.data);
-                if (cachedPageState) cachedPageState.medicines = res.data;
-              }
-            });
+          fetchAllMedicines().then((data) => {
+            if (data.length && !cancelled) {
+              setMedicines(data);
+              if (cachedPageState) cachedPageState.medicines = data;
+            }
+          });
           return;
         }
         cachedPageState = null;
@@ -962,7 +1111,9 @@ export default function PrescriptionPage() {
       prescription_date: todayIso(),
       age_avg_wt: "",
       body_weight: "",
+      avg_weight_bird: "",
       ss: "",
+      pm_lesion: "",
       td: "",
       advice: "",
       doctor_name: profile.full_name,
@@ -1113,7 +1264,9 @@ export default function PrescriptionPage() {
         return age;
       })(),
       body_weight: rx.body_weight ? String(rx.body_weight) : "",
+      avg_weight_bird: rx.avg_weight_bird ? String(rx.avg_weight_bird) : "",
       ss: rx.ss || "",
+      pm_lesion: rx.pm_lesion || "",
       td: rx.td || "",
       advice: rx.advice || "",
       // Keep the original doctor snapshot on edit; a new prescription
@@ -1134,11 +1287,14 @@ export default function PrescriptionPage() {
               ...blankItem(),
               medicine_id:
                 it.medicine_id != null ? String(it.medicine_id) : "",
-              medicine_name: it.medicine_name || "",
+              medicine_name: String(it.medicine_name || "").split(" / ")[0],
+              alt_name: String(it.medicine_name || "").split(" / ")[1] || "",
+              alt_search: String(it.medicine_name || "").split(" / ")[1] || "",
+              show_alt: String(it.medicine_name || "").includes(" / "),
               medicine_form: med?.form || "",
               generic_name: med?.generic_name || "",
               dose_text: it.dose_text || "",
-              search: it.medicine_name || "",
+              search: String(it.medicine_name || "").split(" / ")[0],
               // Saved dose text is kept as-is (not auto), but the
               // alternate/frequency dropdowns come back on edit.
               dose_auto: false,
@@ -1158,7 +1314,8 @@ export default function PrescriptionPage() {
       medicine,
       form?.species || "",
       form?.body_weight || "",
-      form?.age_avg_wt || ""
+      form?.age_avg_wt || "",
+      { quantity: form?.quantity || "", age: form?.age_avg_wt || "", avgWeight: form?.avg_weight_bird || "" }
     );
     setItems((prev) =>
       prev.map((it) =>
@@ -1203,7 +1360,8 @@ export default function PrescriptionPage() {
           med,
           form.species,
           form.body_weight,
-          form.age_avg_wt
+          form.age_avg_wt,
+          { quantity: form.quantity, age: form.age_avg_wt, avgWeight: form.avg_weight_bird }
         );
         return {
           ...it,
@@ -1246,7 +1404,8 @@ export default function PrescriptionPage() {
               ? `${form.body_weight} kg`
               : form?.age_avg_wt || "",
             days,
-            it.medicine_form
+            it.medicine_form,
+            { quantity: form?.quantity || "", age: form?.age_avg_wt || "", avgWeight: form?.avg_weight_bird || "" }
           )
         : it.dose_text,
     });
@@ -1315,7 +1474,11 @@ export default function PrescriptionPage() {
         needsBodyWeight(form.species) && form.body_weight
           ? Number(form.body_weight)
           : null,
+      avg_weight_bird: form.avg_weight_bird
+        ? Number(form.avg_weight_bird)
+        : null,
       ss: form.ss.trim() || null,
+      pm_lesion: form.pm_lesion.trim() || null,
       td: form.td.trim() || null,
       advice: form.advice.trim() || null,
       doctor_name:
@@ -1360,7 +1523,9 @@ export default function PrescriptionPage() {
         prescription_id: prescriptionId,
         medicine_id: it.medicine_id ? Number(it.medicine_id) : null,
         serial: idx + 1,
-        medicine_name: it.medicine_name.trim(),
+        medicine_name: (it.alt_name || it.alt_search)?.trim()
+          ? `${it.medicine_name.trim()} / ${(it.alt_name || it.alt_search || "").trim()}`
+          : it.medicine_name.trim(),
         dose_text: it.dose_text.trim() || null,
       }));
       // Remember the old medicine lines on edit: new lines are
@@ -1465,7 +1630,9 @@ export default function PrescriptionPage() {
       items
         .filter((it) => it.medicine_name.trim() !== "")
         .map((it) => ({
-          medicine_name: it.medicine_name,
+          medicine_name: (it.alt_name || it.alt_search)?.trim()
+            ? `${it.medicine_name} / ${(it.alt_name || it.alt_search || "").trim()}`
+            : it.medicine_name,
           generic_name: it.generic_name,
           dose_text: it.dose_text,
         }))
@@ -1662,7 +1829,7 @@ export default function PrescriptionPage() {
     const noteField = (
       label: string,
       value: string,
-      key: "ss" | "td" | "advice",
+      key: "ss" | "pm_lesion" | "td" | "advice",
       placeholder: string,
       rows: number
     ) => (
@@ -1744,8 +1911,15 @@ export default function PrescriptionPage() {
           {/* Body: peach LEFT sidebar with S/S, T/D, Advice like the
               sample; fields + Rx + doctor on the right */}
           <div className="flex flex-1 min-h-0">
-            <aside className="w-[178px] shrink-0 bg-[#f7e3d3] px-3.5 pt-[150px] pb-4 flex flex-col gap-[70px] text-[14px] overflow-hidden">
+            <aside className="w-[178px] shrink-0 bg-[#f7e3d3] px-3.5 pt-[150px] pb-4 flex flex-col gap-[40px] text-[14px] overflow-hidden">
               {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 4)}
+              {noteField(
+                "PM Lesion:",
+                data.pm_lesion || "",
+                "pm_lesion",
+                "Post-mortem lesion",
+                4
+              )}
               {noteField(
                 "T/D:",
                 data.td || "",
@@ -1798,6 +1972,10 @@ export default function PrescriptionPage() {
                               String(v).toLowerCase().includes(q)
                             )
                         )
+                        .sort(
+                          (a: any, b: any) =>
+                            rankMedicine(a, q) - rankMedicine(b, q)
+                        )
                         .slice(0, 12);
                 return (
                   <div key={it.key ?? idx}>
@@ -1825,9 +2003,31 @@ export default function PrescriptionPage() {
                               type="text"
                               data-med-input={it.key}
                               value={it.search}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                // Typing "/" opens a second medicine
+                                // search on the same serial.
+                                if (v.trimEnd().endsWith("/")) {
+                                  const base = v
+                                    .trimEnd()
+                                    .slice(0, -1)
+                                    .trimEnd();
+                                  updateItem(it.key, {
+                                    search: base,
+                                    medicine_name: base,
+                                    show_alt: true,
+                                    alt_search: it.alt_search || "",
+                                  });
+                                  window.setTimeout(() => {
+                                    const el = document.querySelector(
+                                      `[data-alt-input="${it.key}"]`
+                                    ) as HTMLInputElement | null;
+                                    el?.focus();
+                                  }, 50);
+                                  return;
+                                }
                                 updateItem(it.key, {
-                                  search: e.target.value,
+                                  search: v,
                                   medicine_name: e.target.value,
                                   medicine_id: "",
                                   generic_name: "",
@@ -1836,8 +2036,8 @@ export default function PrescriptionPage() {
                                   options: [],
                                   freq: "",
                                   dose_auto: false,
-                                })
-                              }
+                                });
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === "ArrowDown") {
                                   e.preventDefault();
@@ -1937,8 +2137,96 @@ export default function PrescriptionPage() {
                               )}
                           </div>
                           {it.generic_name && (
-                            <span className="text-[9px] leading-tight text-slate-500 flex-1 min-w-0 truncate">
+                            <span className="text-[9px] leading-tight text-slate-500 shrink min-w-0 truncate">
                               ({shortGeneric(it.generic_name)})
+                            </span>
+                          )}
+                          {(it.show_alt || it.alt_name) && (
+                            <span className="relative shrink-0 flex items-baseline gap-1">
+                              <span className="font-bold text-[15px]">/</span>
+                              <input
+                                type="text"
+                                data-alt-input={it.key}
+                                value={it.alt_search ?? it.alt_name ?? ""}
+                                onChange={(e) =>
+                                  updateItem(it.key, {
+                                    alt_search: e.target.value,
+                                    alt_name: "",
+                                  })
+                                }
+                                placeholder="2nd medicine"
+                                className="bg-transparent outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                                style={
+                                  {
+                                    fieldSizing: "content",
+                                    minWidth: "90px",
+                                    maxWidth: "220px",
+                                  } as React.CSSProperties
+                                }
+                              />
+                              {String(it.alt_search || "").trim() !== "" &&
+                                it.alt_search !== it.alt_name && null}
+                              {(() => {
+                                const aq = String(it.alt_search || "")
+                                  .trim()
+                                  .toLowerCase();
+                                if (!aq || it.alt_search === it.alt_name)
+                                  return null;
+                                const alts = medicines
+                                  .filter((m: any) =>
+                                    [m.trade_name, m.generic_name, m.company]
+                                      .filter(Boolean)
+                                      .some((v: any) =>
+                                        String(v)
+                                          .toLowerCase()
+                                          .includes(aq)
+                                      )
+                                  )
+                                  .sort(
+                                    (a: any, b: any) =>
+                                      rankMedicine(a, aq) -
+                                      rankMedicine(b, aq)
+                                  )
+                                  .slice(0, 12);
+                                if (!alts.length) return null;
+                                return (
+                                  <span className="pad-no-capture absolute z-30 left-0 top-full min-w-[280px] mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto block">
+                                    {alts.map((m: any) => (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        onMouseDown={(e) => {
+                                          e.preventDefault();
+                                          // Dose stays as written for
+                                          // the first medicine.
+                                          updateItem(it.key, {
+                                            alt_name:
+                                              medicineDisplayName(m),
+                                            alt_search:
+                                              medicineDisplayName(m),
+                                          });
+                                        }}
+                                        className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 hover:bg-emerald-50 block"
+                                      >
+                                        <span className="block text-xs font-bold text-emerald-700">
+                                          {m.trade_name}
+                                          {m.form ? (
+                                            <span className="font-semibold text-slate-500">
+                                              {" "}
+                                              ({m.form})
+                                            </span>
+                                          ) : null}
+                                        </span>
+                                        <span className="block text-[11px] text-slate-500">
+                                          {[m.generic_name, m.company]
+                                            .filter(Boolean)
+                                            .join(" • ")}
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </span>
+                                );
+                              })()}
                             </span>
                           )}
                           {it.medicine_id &&
@@ -1953,14 +2241,31 @@ export default function PrescriptionPage() {
                                 .trim()
                                 .toLowerCase();
                               if (!generic) return null;
-                              const alternates = medicines.filter(
-                                (m: any) =>
-                                  String(m.id) !==
-                                    String(it.medicine_id) &&
-                                  String(m.generic_name || "")
-                                    .trim()
-                                    .toLowerCase() === generic
-                              );
+                              const alternates = medicines
+                                .filter(
+                                  (m: any) =>
+                                    String(m.id) !==
+                                      String(it.medicine_id) &&
+                                    (String(m.generic_name || "")
+                                      .trim()
+                                      .toLowerCase() === generic ||
+                                      sameCategory(current, m))
+                                )
+                                .sort((a: any, b: any) => {
+                                  const ag =
+                                    String(a.generic_name || "")
+                                      .trim()
+                                      .toLowerCase() === generic
+                                      ? 0
+                                      : 1;
+                                  const bg =
+                                    String(b.generic_name || "")
+                                      .trim()
+                                      .toLowerCase() === generic
+                                      ? 0
+                                      : 1;
+                                  return ag - bg;
+                                });
                               return (
                                 <select
                                   value=""
@@ -2013,6 +2318,7 @@ export default function PrescriptionPage() {
                       ) : (
                         <span className="flex-1 border-b border-dotted border-slate-400 px-1 py-0.5 text-[15px] font-bold">
                           {it.medicine_name || ""}
+                          {(it.alt_name || it.alt_search) ? ` / ${it.alt_name || it.alt_search}` : ""}
                           {it.generic_name && (
                             <span className="ml-1.5 text-[9px] font-normal text-slate-500">
                               ({shortGeneric(it.generic_name)})
@@ -2062,7 +2368,13 @@ export default function PrescriptionPage() {
                                           form?.body_weight
                                             ? `${form.body_weight} kg`
                                             : form?.age_avg_wt || "",
-                                          it.medicine_form
+                                          it.medicine_form,
+                                          {
+                                            quantity: form?.quantity || "",
+                                            age: form?.age_avg_wt || "",
+                                            avgWeight:
+                                              form?.avg_weight_bird || "",
+                                          }
                                         )}
                                   </option>
                                 ))}
@@ -2537,6 +2849,22 @@ export default function PrescriptionPage() {
                   className={inputClass}
                 />
               </div>
+              {!needsBodyWeight(form.species) && (
+                <div>
+                  <label className={labelClass}>Avg. weight/bird (gm)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.avg_weight_bird}
+                    onChange={(e) =>
+                      setForm({ ...form, avg_weight_bird: e.target.value })
+                    }
+                    placeholder="e.g. 880 (optional)"
+                    className={inputClass}
+                  />
+                </div>
+              )}
               <div>
                 <label className={labelClass}>Date *</label>
                 <input
@@ -2549,15 +2877,21 @@ export default function PrescriptionPage() {
                 />
               </div>
               <div>
-                <label className={labelClass}>Age</label>
-                <input
-                  type="text"
+                <label className={labelClass}>Age *</label>
+                <SearchableSelect
                   value={form.age_avg_wt}
-                  onChange={(e) =>
-                    setForm({ ...form, age_avg_wt: e.target.value })
+                  onChange={(v) => setForm({ ...form, age_avg_wt: v })}
+                  placeholder={
+                    /broiler|sonali/i.test(form.species)
+                      ? "Select days"
+                      : "Select weeks"
                   }
-                  placeholder="e.g. 25 weeks"
-                  className={inputClass}
+                  options={(/broiler/i.test(form.species)
+                    ? Array.from({ length: 60 }, (_, i) => `${i + 1} days`)
+                    : /sonali/i.test(form.species)
+                    ? Array.from({ length: 90 }, (_, i) => `${i + 1} days`)
+                    : Array.from({ length: 110 }, (_, i) => `${i + 1} weeks`)
+                  ).map((a) => ({ value: a, label: a }))}
                 />
               </div>
             </div>
@@ -2589,6 +2923,12 @@ export default function PrescriptionPage() {
                   }
                   if (!form.species) {
                     alert("Please select the category.");
+                    return;
+                  }
+                  if (!form.age_avg_wt.trim()) {
+                    alert(
+                      "Age is required - the weight-based dose is calculated from it."
+                    );
                     return;
                   }
                   if (
@@ -2807,11 +3147,17 @@ export default function PrescriptionPage() {
                 </div>
 
                 <div className="flex">
-                  <aside className="w-[150px] shrink-0 bg-[#f7e3d3] px-3 pt-[140px] pb-4 text-[12px] space-y-[70px]">
+                  <aside className="w-[150px] shrink-0 bg-[#f7e3d3] px-3 pt-[140px] pb-4 text-[12px] space-y-[40px]">
                     <div>
                       <span className="font-bold">S/S:</span>{" "}
                       <span className="whitespace-pre-wrap">
                         {printRx.ss || ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-bold">PM Lesion:</span>{" "}
+                      <span className="whitespace-pre-wrap">
+                        {printRx.pm_lesion || ""}
                       </span>
                     </div>
                     <div>

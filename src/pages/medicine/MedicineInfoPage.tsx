@@ -99,6 +99,41 @@ function medicineMatches(m: any, q: string): boolean {
     .some((v: any) => String(v).toLowerCase().includes(needle));
 }
 
+// Common product categories where composition differs by company but
+// the work is the same (liver tonic, kidney tonic, immunomodulator,
+// antiviral, respiratory stimulant, ...). Alternates include the
+// same category from other companies, not only the same generic.
+const CATEGORY_GROUPS: [string, RegExp][] = [
+  ["Liver Tonic", /liver|hepat/],
+  ["Kidney Tonic", /kidney|renal/],
+  ["Immunomodulator", /immuno/],
+  ["Antiviral", /antiviral/],
+  ["Respiratory", /respiratory/],
+  ["Rumen Tonic", /rumen/],
+  ["Metabolic Tonic", /metabolic/],
+  ["Toxin Binder", /toxin binder/],
+  ["Probiotic", /probiotic/],
+  ["Enzyme", /enzyme/],
+  ["Electrolyte", /electrolyte/],
+  ["Antacid / Digestive", /antacid|digestive|carminative/],
+  ["Appetizer", /appetizer|appetiser/],
+  ["Haematinic", /haematinic|hematinic/],
+  ["Uterine Tonic", /uterine|uterotonic/],
+  ["Galactagogue", /galactagogue|milk booster/],
+  ["Antiseptic / Disinfectant", /antiseptic|disinfectant/],
+  ["Feed Supplement", /feed supplement|premix/],
+];
+function categoryGroups(m: any): string[] {
+  const t = `${m?.therapeutic_class || ""} ${m?.generic_name || ""}`.toLowerCase();
+  return CATEGORY_GROUPS.filter(([, re]) => re.test(t)).map(([n]) => n);
+}
+function sameCategory(a: any, b: any): boolean {
+  const ga = categoryGroups(a);
+  if (!ga.length) return false;
+  const gb = categoryGroups(b);
+  return ga.some((g) => gb.includes(g));
+}
+
 export default function MedicineInfoPage() {
   const { role } = useAuth();
   const navigate = useNavigate();
@@ -194,15 +229,25 @@ export default function MedicineInfoPage() {
         )
       : [];
 
-  const alternateBrands =
-    detail && detail.generic_name
-      ? medicines.filter(
+  const alternateBrands = detail
+    ? medicines
+        .filter(
           (m: any) =>
             String(m.id) !== String(detail.id) &&
-            String(m.generic_name || "").trim().toLowerCase() ===
-              String(detail.generic_name).trim().toLowerCase()
+            ((detail.generic_name &&
+              String(m.generic_name || "").trim().toLowerCase() ===
+                String(detail.generic_name).trim().toLowerCase()) ||
+              sameCategory(detail, m))
         )
-      : [];
+        .sort((a: any, b: any) => {
+          const g = String(detail.generic_name || "").trim().toLowerCase();
+          const ag =
+            String(a.generic_name || "").trim().toLowerCase() === g ? 0 : 1;
+          const bg =
+            String(b.generic_name || "").trim().toLowerCase() === g ? 0 : 1;
+          return ag - bg;
+        })
+    : [];
 
   function updateMedicines(list: any[]) {
     setMedicines(list);
@@ -219,7 +264,8 @@ export default function MedicineInfoPage() {
     const { data, error } = await supabase
       .from("medicines")
       .select("*")
-      .order("trade_name");
+      .order("trade_name")
+      .range(0, 4999);
     if (error) {
       setLoadError(
         error.message ||

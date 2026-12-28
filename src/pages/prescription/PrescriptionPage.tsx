@@ -1793,7 +1793,13 @@ export default function PrescriptionPage() {
                         .slice(0, 12);
                 return (
                   <div key={it.key ?? idx}>
-                    <div className="flex items-baseline gap-1.5">
+                    <div
+                      className={`flex items-baseline gap-1.5 ${
+                        editable
+                          ? "border-b border-dotted border-slate-400 pb-0.5"
+                          : ""
+                      }`}
+                    >
                       <span className="font-bold text-[15px] shrink-0">
                         #{idx + 1}.
                       </span>
@@ -1884,7 +1890,7 @@ export default function PrescriptionPage() {
                                 )
                               }
                               placeholder="Medicine name — type to search"
-                              className="w-full bg-transparent border-b border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
+                              className="w-full bg-transparent outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
                             />
                             {it.showSuggestions &&
                               suggestions.length > 0 && (
@@ -1924,7 +1930,7 @@ export default function PrescriptionPage() {
                               )}
                           </div>
                           {it.generic_name && (
-                            <span className="text-[9px] leading-tight text-slate-500 shrink-0 max-w-[150px]">
+                            <span className="text-[9px] leading-tight text-slate-500 flex-1 min-w-0 truncate">
                               ({shortGeneric(it.generic_name)})
                             </span>
                           )}

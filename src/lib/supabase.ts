@@ -25,8 +25,38 @@ const rxSupabaseKey =
   "sb_publishable_K32Z2JO266WOq7kKB7jprg_BtLswTog";
 
 export const rxSupabase = createClient(rxSupabaseUrl, rxSupabaseKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    storageKey: "rx-auth-token",
+    storage: window.localStorage,
+  },
 });
+
+// The Rx project only allows logged-in users. On app login we sign
+// into Rx with the same email/password; the first time, the Rx
+// account is created automatically with those credentials, so
+// nobody needs a separate second account or password.
+export async function ensureRxSession(
+  email: string,
+  password: string
+): Promise<void> {
+  const { error } = await rxSupabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (!error) return;
+  const { error: signUpError } = await rxSupabase.auth.signUp({
+    email,
+    password,
+  });
+  if (signUpError) throw signUpError;
+  const { error: retryError } = await rxSupabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (retryError) throw retryError;
+}
 
 export const RX_TABLES = [
   "medicines",

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "../../lib/supabase";
+import { supabase, ensureRxSession } from "../../lib/supabase";
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -29,6 +29,13 @@ export default function LoginPage() {
       });
 
       if (error) throw error;
+      // Also sign into the Prescription/Medicine database with the
+      // same credentials (account auto-created on first login).
+      try {
+        await ensureRxSession(email.trim(), password);
+      } catch (rxErr) {
+        console.error("Rx sign-in failed:", rxErr);
+      }
       navigate("/", { replace: true });
     } catch (err: any) {
       setErrorMsg(err?.message || "Invalid login credentials.");

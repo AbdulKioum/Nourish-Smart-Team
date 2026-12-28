@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, rxSupabase } from "../lib/supabase";
 
 interface AuthContextType {
   role: string;
@@ -124,6 +124,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }
 
   const signOut = async () => {
+    await rxSupabase.auth.signOut().catch(() => {});
     await supabase.auth.signOut();
     clearState();
   };

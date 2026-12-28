@@ -391,14 +391,22 @@ function autoDoseFor(
 // Medicine form prefix like the sample pad: Sol. AquaTox, Inj. GainFast.
 function formPrefix(form: string): string {
   const f = String(form || "").toLowerCase();
-  if (f.includes("solution") || f.includes("liquid")) return "Sol.";
-  if (f.includes("injection")) return "Inj.";
-  if (f.includes("powder")) return "Pow.";
+  // Powder first: "Powder for Solution/Suspension" is a powder.
+  if (f.includes("powder") || f.includes("granul")) return "Pow.";
+  if (f.includes("injection") || f.includes("injectable")) return "Inj.";
   if (f.includes("bolus")) return "Bol.";
   if (f.includes("tablet")) return "Tab.";
   if (f.includes("suspension")) return "Susp.";
   if (f.includes("syrup")) return "Syr.";
   if (f.includes("drop")) return "Drop";
+  if (f.includes("gel")) return "Gel";
+  if (f.includes("spray")) return "Spray";
+  if (
+    f.includes("solution") ||
+    f.includes("liquid") ||
+    f.includes("emulsion")
+  )
+    return "Sol.";
   return "";
 }
 

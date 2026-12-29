@@ -827,9 +827,15 @@ export default function PrescriptionPage() {
   const [medicines, setMedicines] = useState<any[]>(
     cachedPageState?.medicines || []
   );
-  const [prescriptions, setPrescriptions] = useState<any[]>(
-    cachedPageState?.prescriptions || []
-  );
+  const [prescriptions, setPrescriptions] = useState<any[]>(() => {
+    if (cachedPageState?.prescriptions?.length)
+      return cachedPageState.prescriptions;
+    try {
+      return JSON.parse(localStorage.getItem("rx-list-cache") || "[]");
+    } catch {
+      return [];
+    }
+  });
   const [users, setUsers] = useState<any[]>(cachedPageState?.users || []);
   const [loading, setLoading] = useState(!cachedPageState?.initialized);
   const [cacheVerified, setCacheVerified] = useState(
@@ -916,6 +922,24 @@ export default function PrescriptionPage() {
     const uId = user?.id || "";
     setCurrentUserId(uId);
 
+    const rxPromise = rxSupabase
+      .from("prescriptions")
+      .select("*")
+      .order("prescription_date", { ascending: false })
+      .then((r: any) => {
+        if (r.data) {
+          setPrescriptions(sortPrescriptions(r.data));
+          setLoading(false);
+          setCacheVerified(true);
+          try {
+            localStorage.setItem(
+              "rx-list-cache",
+              JSON.stringify(sortPrescriptions(r.data))
+            );
+          } catch {}
+        }
+        return r;
+      });
     let uDistricts: string[] = [];
     let uUpazilas: string[] = [];
     let uProfile: DoctorProfile = { ...EMPTY_PROFILE };
@@ -977,18 +1001,7 @@ export default function PrescriptionPage() {
         if (data.length) return { data, error: null };
         return supabase.from("medicines").select("*").order("trade_name");
       }),
-      rxSupabase
-        .from("prescriptions")
-        .select("*")
-        .order("prescription_date", { ascending: false })
-        .then((r: any) => {
-          if (r.data) {
-            setPrescriptions(sortPrescriptions(r.data));
-            setLoading(false);
-            setCacheVerified(true);
-          }
-          return r;
-        }),
+      rxPromise,
       supabase.from("users").select("id, full_name, email"),
     ]);
 

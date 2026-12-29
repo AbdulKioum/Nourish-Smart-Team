@@ -1312,7 +1312,7 @@ export default function PrescriptionPage() {
           : prev
       );
     }
-    let url = `https://jiqcfywzdhyinwbxdizm.supabase.co/functions/v1/rx?share=${token}`;
+    let url = `https://nourish-rx-phi.vercel.app/rx.html?share=${token}`;
     try {
       const r = await fetch(
         `https://is.gd/create.php?format=simple&url=${encodeURIComponent(url)}`

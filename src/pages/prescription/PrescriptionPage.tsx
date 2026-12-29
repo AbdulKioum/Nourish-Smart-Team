@@ -2199,19 +2199,10 @@ export default function PrescriptionPage() {
                                 onFocus={() =>
                                   updateItem(it.key, { focused_alt: true })
                                 }
-                                onBlur={() =>
-                                  window.setTimeout(
-                                    () =>
-                                      updateItem(it.key, {
-                                        focused_alt: false,
-                                      }),
-                                    200
-                                  )
-                                }
                                 onKeyDown={(e) => {
                                   if (
                                     e.key === "Backspace" &&
-                                    !String(it.alt_search || "")
+                                    !String(it.alt_search || "").trim()
                                   ) {
                                     e.preventDefault();
                                     updateItem(it.key, {

@@ -1312,7 +1312,7 @@ export default function PrescriptionPage() {
           : prev
       );
     }
-    const url = `${window.location.origin}/rx/${token}`;
+    const url = `${window.location.origin}/rx?share=${token}`;
     const nav: any = navigator;
     if (nav.share) {
       try {

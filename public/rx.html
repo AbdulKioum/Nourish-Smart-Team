@@ -45,12 +45,12 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const sg=g=>{const p=String(g||"").split(/\s*[+,]\s*/).filter(Boolean);if(!p.length)return"";const sh=p.length>3&&p.slice(0,3).join(" + ").length>42?2:3;return p.length<=sh?p.join(" + "):p.slice(0,sh).join(" + ")+" + "+(p.length-sh)+" more";};
 const fd=v=>{const s=String(v||"").slice(0,10),p=s.split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:s;};
 const token=new URLSearchParams(location.search).get("share")||location.pathname.split("/").filter(Boolean).pop()||"";
-let scale=Math.min(innerWidth/794,1),user=false;
+let scale=Math.min(innerWidth/794,innerHeight/1123,1),user=false;
 function apply(){const pad=document.getElementById("pad");pad.style.transform=`scale(${scale})`;const w=document.getElementById("wrap");w.style.width=794*scale+"px";w.style.height=1123*scale+"px";}
-addEventListener("resize",()=>{if(!user){scale=Math.min(innerWidth/794,1);apply();}});
+addEventListener("resize",()=>{if(!user){scale=Math.min(innerWidth/794,innerHeight/1123,1);apply();}});
 document.getElementById("zi").onclick=()=>{user=true;scale=Math.min(scale*1.25,3);apply();};
-document.getElementById("zo").onclick=()=>{user=true;scale=Math.max(scale/1.25,Math.min(innerWidth/794,1));apply();};
-let pd=0,ps=1;addEventListener("touchmove",e=>{if(e.touches.length===2){e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);if(!pd){pd=d;ps=scale;}user=true;scale=Math.max(Math.min(innerWidth/794,1),Math.min(3,ps*d/pd));apply();}},{passive:false});
+document.getElementById("zo").onclick=()=>{user=true;scale=Math.max(scale/1.25,Math.min(innerWidth/794,innerHeight/1123,1));apply();};
+let pd=0,ps=1;addEventListener("touchmove",e=>{if(e.touches.length===2){e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);if(!pd){pd=d;ps=scale;}user=true;scale=Math.max(Math.min(innerWidth/794,innerHeight/1123,1),Math.min(3,ps*d/pd));apply();}},{passive:false});
 addEventListener("touchend",()=>pd=0);
 fetch("https://jiqcfywzdhyinwbxdizm.supabase.co/rest/v1/rpc/get_shared_prescription",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:JSON.stringify({p_token:token})})
 .then(r=>r.json()).then(d=>{

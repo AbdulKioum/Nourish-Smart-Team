@@ -1312,7 +1312,14 @@ export default function PrescriptionPage() {
           : prev
       );
     }
-    const url = `${window.location.origin}/rx?share=${token}`;
+    let url = `${window.location.origin}/rx?share=${token}`;
+    try {
+      const r = await fetch(
+        `https://is.gd/create.php?format=simple&url=${encodeURIComponent(url)}`
+      );
+      const short = (await r.text()).trim();
+      if (short.startsWith("https://is.gd/")) url = short;
+    } catch {}
     const nav: any = navigator;
     if (nav.share) {
       try {

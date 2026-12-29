@@ -3,7 +3,7 @@
 <script>
 const KEY="sb_publishable_K32Z2JO266WOq7kKB7jprg_BtLswTog";
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const token=new URLSearchParams(location.search).get("share")||"";
+const token=new URLSearchParams(location.search).get("share")||location.pathname.split("/").filter(Boolean).pop()||"";
 fetch("https://jiqcfywzdhyinwbxdizm.supabase.co/rest/v1/rpc/get_shared_prescription",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:JSON.stringify({p_token:token})})
 .then(r=>r.json()).then(d=>{
  if(!d||!d.prescription){document.getElementById("app").textContent="Prescription not found.";return;}

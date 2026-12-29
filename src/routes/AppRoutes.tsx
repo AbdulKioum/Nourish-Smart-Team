@@ -204,6 +204,7 @@ export default function AppRoutes() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/rx/:token" element={<PrescriptionPage />} />
 
         {/* Authenticated Layout Routes */}
         <Route

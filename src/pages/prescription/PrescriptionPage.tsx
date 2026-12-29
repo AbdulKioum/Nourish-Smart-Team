@@ -784,6 +784,24 @@ export default function PrescriptionPage() {
   const farmerParam = searchParams.get("farmer");
   const shedParam = searchParams.get("shed");
   const rxParam = searchParams.get("rx");
+  const shareToken = window.location.pathname.startsWith("/rx/")
+    ? window.location.pathname.split("/rx/")[1]
+    : null;
+  const [sharedRx, setSharedRx] = useState<any>(null);
+  const [sharedItems, setSharedItems] = useState<any[]>([]);
+  const [sharedError, setSharedError] = useState("");
+  useEffect(() => {
+    if (!shareToken) return;
+    (async () => {
+      const { data, error } = await rxSupabase.rpc(
+        "get_shared_prescription",
+        { p_token: shareToken }
+      );
+      if (error || !data) { setSharedError("Prescription not found."); return; }
+      setSharedRx(data.prescription);
+      setSharedItems(data.items || []);
+    })();
+  }, [shareToken]);
   const isFullAccess = isManagerOrAdmin(role);
   const canCreate = role === "officer" || isFullAccess;
 
@@ -1259,6 +1277,26 @@ export default function PrescriptionPage() {
     const list = await loadItems(rx.id);
     setViewItems(list);
     setLoadingItems(false);
+  }
+
+  async function handleShareLink(rx: any) {
+    let token = rx.share_token;
+    if (!token) {
+      token = crypto.randomUUID();
+      const { error } = await rxSupabase
+        .from("prescriptions")
+        .update({ share_token: token })
+        .eq("id", rx.id);
+      if (error) { alert(error.message); return; }
+      rx.share_token = token;
+    }
+    const url = `${window.location.origin}/rx/${token}`;
+    const nav: any = navigator;
+    if (nav.share) {
+      try { await nav.share({ title: "Prescription", url }); return; } catch {}
+    }
+    await navigator.clipboard.writeText(url);
+    alert("Share link copied:\n" + url);
   }
 
   async function openEdit(rx: any) {
@@ -2587,6 +2625,18 @@ export default function PrescriptionPage() {
     );
   }
 
+  if (shareToken) {
+    if (sharedError)
+      return <div className="p-6 text-center text-slate-500">{sharedError}</div>;
+    if (!sharedRx)
+      return <div className="p-6 text-center text-slate-500">Loading...</div>;
+    return (
+      <div className="rx-screen p-3 max-w-3xl mx-auto">
+        {renderPad(sharedRx, sharedItems, false)}
+      </div>
+    );
+  }
+
   if (!cacheVerified) {
     return <div className="p-6 text-center text-slate-500">Loading...</div>;
   }
@@ -2726,6 +2776,12 @@ export default function PrescriptionPage() {
                               className={`${smallBtn} bg-teal-600 hover:bg-teal-700 mr-1`}
                             >
                               <FaPrint size={11} /> Print
+                            </button>
+                            <button
+                              onClick={() => handleShareLink(rx)}
+                              className={`${smallBtn} bg-pink-600 hover:bg-pink-700 mr-1`}
+                            >
+                              <FaShareAlt size={11} /> Link
                             </button>
                             {editable && (
                               <>
@@ -3163,6 +3219,12 @@ export default function PrescriptionPage() {
                   className="inline-flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
                 >
                   <FaShareAlt size={11} /> Share
+                </button>
+                <button
+                  onClick={() => handleShareLink(viewRx)}
+                  className="inline-flex items-center gap-1.5 bg-pink-600 hover:bg-pink-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  <FaShareAlt size={11} /> Share Link
                 </button>
                 <button
                   onClick={() => handlePrint(viewRx, viewItems)}

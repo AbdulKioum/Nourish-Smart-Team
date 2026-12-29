@@ -1823,6 +1823,7 @@ export default function PrescriptionPage() {
     width: 794,
     height: 1123,
     backgroundColor: "#ffffff",
+    style: { transform: "none", margin: "0" },
     filter: (node: any) =>
       !(
         node?.classList &&
@@ -2404,7 +2405,7 @@ export default function PrescriptionPage() {
                             </span>
                           )}
                           {it.generic_name && (
-                            <span className="text-[9px] leading-tight text-slate-500 shrink min-w-0 truncate">
+                            <span className="text-[9px] leading-tight text-slate-500 shrink min-w-0 truncate whitespace-nowrap">
                               ({shortGeneric(it.generic_name)})
                             </span>
                           )}
@@ -2507,11 +2508,11 @@ export default function PrescriptionPage() {
                           </button>
                         </>
                       ) : (
-                        <span className="flex-1 border-b border-dotted border-slate-400 px-1 py-0.5 text-[15px] font-bold">
+                        <span className="flex-1 min-w-0 truncate border-b border-dotted border-slate-400 px-1 py-0.5 text-[15px] font-bold">
                           {it.medicine_name || ""}
                           {(it.alt_name || it.alt_search) ? ` / ${it.alt_name || it.alt_search}` : ""}
                           {it.generic_name && (
-                            <span className="ml-1.5 text-[9px] font-normal text-slate-500">
+                            <span className="ml-1.5 text-[9px] font-normal text-slate-500 whitespace-nowrap">
                               ({shortGeneric(it.generic_name)})
                             </span>
                           )}

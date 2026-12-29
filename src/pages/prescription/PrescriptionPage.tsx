@@ -1221,6 +1221,55 @@ export default function PrescriptionPage() {
     setViewMode("info");
   }
 
+
+  // Running batch of the selected shed (or farmer): auto age from
+  // hatch_date, quantity/category from the batch. No running batch:
+  // age stays blank.
+  async function applyRunningBatch(farmerId: string, shedId?: string) {
+    try {
+      let q = supabase
+        .from("vet_visits")
+        .select("category,hatch_date,t_birds,shed_id,status")
+        .eq("farmer_id", farmerId)
+        .order("hatch_date", { ascending: false })
+        .limit(20);
+      const { data } = await q;
+      const rows = (data || []).filter(
+        (r: any) => !/closed|sold|inactive/i.test(String(r.status || ""))
+      );
+      const batch =
+        (shedId &&
+          rows.find((r: any) => String(r.shed_id) === String(shedId))) ||
+        rows[0];
+      if (!batch) return;
+      const days = batch.hatch_date
+        ? Math.max(
+            0,
+            Math.floor(
+              (Date.now() - new Date(batch.hatch_date).getTime()) / 86400000
+            )
+          )
+        : null;
+      const cat = String(batch.category || "");
+      const age =
+        days == null
+          ? ""
+          : /broiler|sonali/i.test(cat)
+            ? `${days} days`
+            : `${Math.max(1, Math.round(days / 7))} weeks`;
+      setForm((prev) =>
+        prev
+          ? {
+              ...prev,
+              species: cat || prev.species,
+              quantity: batch.t_birds ? String(batch.t_birds) : prev.quantity,
+              age_avg_wt: age || prev.age_avg_wt,
+            }
+          : prev
+      );
+    } catch {}
+  }
+
   function applyFarmerToForm(farmerId: string, shedId?: string) {
     const farmer = farmerById[farmerId] || null;
     if (!farmer) {
@@ -1259,6 +1308,7 @@ export default function PrescriptionPage() {
           }
         : prev
     );
+    applyRunningBatch(farmerId, shed?.id != null ? String(shed.id) : undefined);
   }
 
   function applyShedToForm(shedId: string) {
@@ -1282,6 +1332,7 @@ export default function PrescriptionPage() {
       species,
       quantity,
     });
+    if (selectedFarmer?.id) applyRunningBatch(String(selectedFarmer.id), shedId);
   }
 
   async function loadItems(prescriptionId: any): Promise<any[]> {

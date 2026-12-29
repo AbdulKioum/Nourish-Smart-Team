@@ -910,8 +910,9 @@ export default function PrescriptionPage() {
 
   async function loadData() {
     const {
-      data: { user },
-    } = await supabase.auth.getUser();
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
     const uId = user?.id || "";
     setCurrentUserId(uId);
 
@@ -979,7 +980,15 @@ export default function PrescriptionPage() {
       rxSupabase
         .from("prescriptions")
         .select("*")
-        .order("prescription_date", { ascending: false }),
+        .order("prescription_date", { ascending: false })
+        .then((r: any) => {
+          if (r.data) {
+            setPrescriptions(sortPrescriptions(r.data));
+            setLoading(false);
+            setCacheVerified(true);
+          }
+          return r;
+        }),
       supabase.from("users").select("id, full_name, email"),
     ]);
 

@@ -204,6 +204,7 @@ const SPECIES_OPTIONS = [
   "Duck",
   "Deshi Chicken",
   "Quail",
+  "Pigeon",
   "Cattle",
   "Buffalo",
   "Goat",
@@ -302,13 +303,16 @@ function standardBirdWeightKg(speciesText: string, ageText: string): number {
   const broiler = [0.06,0.204,0.512,0.978,1.567,2.226,2.9,3.5]; // Nourish Doctors broiler_standards (day 1/7/14/21/28/35)
   const layer = [0.04,0.062,0.118,0.174,0.246,0.338,0.441,0.543,0.636,0.728,0.82,0.912,1.01,1.107,1.194,1.281,1.368,1.445,1.497,1.525,1.595,1.65,1.695,1.73,1.73,1.775,1.79,1.8,1.809,1.817,1.824]; // Nourish Doctors layer max weightndards, Shaver Brown mid weight
   const sonali = [0.04,0.09,0.17,0.27,0.4,0.55,0.72,0.9,1.05,1.2,1.35,1.5];
+  const pigeon = [0.02,0.06,0.12,0.18,0.24,0.29,0.33,0.36,0.38,0.4];
   const deshi = [0.03,0.05,0.08,0.12,0.17,0.23,0.3,0.38,0.45,0.53,0.6,0.68,0.75,0.82,0.88,0.94,1.0,1.05,1.1,1.15,1.2];
-  const table = /broiler/.test(s) ? broiler : /sonali/.test(s) ? sonali : /deshi|দেশি/.test(s) ? deshi : layer;
+  const table = /broiler/.test(s) ? broiler : /sonali/.test(s) ? sonali : /pigeon|কবুতর/.test(s) ? pigeon : /deshi|দেশি/.test(s) ? deshi : layer;
   const idx = Math.min(Math.max(Math.round(weeks), 0), table.length - 1);
   const catKey = /broiler/.test(s)
     ? "broiler"
     : /sonali/.test(s)
     ? "sonali"
+    : /pigeon|কবুতর/.test(s)
+    ? "pigeon"
     : /deshi|দেশি/.test(s)
     ? "deshi chicken"
     : "layer";
@@ -785,7 +789,7 @@ export default function PrescriptionPage() {
   const shedParam = searchParams.get("shed");
   const rxParam = searchParams.get("rx");
   const shareToken = window.location.pathname.startsWith("/rx/")
-    ? window.location.pathname.split("/rx/")[1]
+    ? window.location.pathname.split("/rx/")[1]?.replace(/\/+$/, "") || null
     : null;
   const [sharedRx, setSharedRx] = useState<any>(null);
   const [sharedItems, setSharedItems] = useState<any[]>([]);
@@ -1039,6 +1043,13 @@ export default function PrescriptionPage() {
   // Mount: validate the session user against the cache (AreaPage
   // pattern). getSession is local, so the same user is not delayed.
   useEffect(() => {
+    // Public share link: only the shared prescription is fetched (the
+    // effect above). Skip the logged-in data load entirely.
+    if (shareToken) {
+      setLoading(false);
+      setCacheVerified(true);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -1289,14 +1300,60 @@ export default function PrescriptionPage() {
         .eq("id", rx.id);
       if (error) { alert(error.message); return; }
       rx.share_token = token;
+      // Re-render list/View so Cancel Link appears without reopening.
+      updatePrescriptions(
+        prescriptions.map((r: any) =>
+          String(r.id) === String(rx.id) ? { ...r, share_token: token } : r
+        )
+      );
+      setViewRx((prev: any) =>
+        prev && String(prev.id) === String(rx.id)
+          ? { ...prev, share_token: token }
+          : prev
+      );
     }
     const url = `${window.location.origin}/rx/${token}`;
     const nav: any = navigator;
     if (nav.share) {
-      try { await nav.share({ title: "Prescription", url }); return; } catch {}
+      try {
+        await nav.share({ title: "Prescription", url });
+        return;
+      } catch (err: any) {
+        // User closed the share sheet - do not copy/alert after that.
+        if (err?.name === "AbortError") return;
+      }
     }
     await navigator.clipboard.writeText(url);
     alert("Share link copied:\n" + url);
+  }
+
+  // Cancelling clears the token, so every copy of the old link stops
+  // working at once. A fresh Link click afterwards makes a new token.
+  async function handleCancelShareLink(rx: any) {
+    if (!rx.share_token) return;
+    if (
+      !window.confirm(
+        "Cancel this share link? Anyone who has the old link will no longer be able to open this prescription."
+      )
+    )
+      return;
+    const { error } = await rxSupabase
+      .from("prescriptions")
+      .update({ share_token: null })
+      .eq("id", rx.id);
+    if (error) { alert(error.message); return; }
+    rx.share_token = null;
+    updatePrescriptions(
+      prescriptions.map((r: any) =>
+        String(r.id) === String(rx.id) ? { ...r, share_token: null } : r
+      )
+    );
+    setViewRx((prev: any) =>
+      prev && String(prev.id) === String(rx.id)
+        ? { ...prev, share_token: null }
+        : prev
+    );
+    alert("Share link cancelled. The old link will no longer open.");
   }
 
   async function openEdit(rx: any) {
@@ -3226,6 +3283,14 @@ export default function PrescriptionPage() {
                 >
                   <FaShareAlt size={11} /> Share Link
                 </button>
+                {viewRx.share_token && (
+                  <button
+                    onClick={() => handleCancelShareLink(viewRx)}
+                    className="inline-flex items-center gap-1.5 bg-white border border-red-300 text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  >
+                    Cancel Link
+                  </button>
+                )}
                 <button
                   onClick={() => handlePrint(viewRx, viewItems)}
                   className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"

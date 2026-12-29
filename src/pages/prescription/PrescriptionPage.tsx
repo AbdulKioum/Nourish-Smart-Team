@@ -779,6 +779,9 @@ export default function PrescriptionPage() {
   const { role } = useAuth();
   const [searchParams] = useSearchParams();
   const medicineParam = searchParams.get("medicine");
+  const farmerParam = searchParams.get("farmer");
+  const shedParam = searchParams.get("shed");
+  const rxParam = searchParams.get("rx");
   const isFullAccess = isManagerOrAdmin(role);
   const canCreate = role === "officer" || isFullAccess;
 
@@ -1068,6 +1071,29 @@ export default function PrescriptionPage() {
   // Placed after the derived lists so the dep array never reads a
   // const before its declaration.
   useEffect(() => {
+    if (!cacheVerified || !rxParam) return;
+    if (medicineParamAppliedRef.current) return;
+    const rx = prescriptions.find((r: any) => String(r.id) === String(rxParam));
+    if (!rx) return;
+    medicineParamAppliedRef.current = true;
+    openView(rx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheVerified, prescriptions, rxParam]);
+
+  useEffect(() => {
+    if (!cacheVerified || !farmerParam) return;
+    if (medicineParamAppliedRef.current) return;
+    if (!farmerById[farmerParam]) return;
+    medicineParamAppliedRef.current = true;
+    startNewPrescription(null);
+    window.setTimeout(
+      () => applyFarmerToForm(farmerParam, shedParam || undefined),
+      0
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheVerified, farmerById, farmerParam]);
+
+  useEffect(() => {
     if (!cacheVerified || !medicineParam) return;
     if (medicineParamAppliedRef.current) return;
     if (medicines.length === 0) return;
@@ -1142,31 +1168,44 @@ export default function PrescriptionPage() {
     setViewMode("info");
   }
 
-  function applyFarmerToForm(farmerId: string) {
-    if (!form) return;
+  function applyFarmerToForm(farmerId: string, shedId?: string) {
     const farmer = farmerById[farmerId] || null;
     if (!farmer) {
-      setForm({ ...form, farmer_id: farmerId });
+      // Functional update: arriving from Visit (?farmer=) this runs
+      // right after startNewPrescription, when the `form` closure is
+      // still null — reading it here would silently drop the farmer.
+      setForm((prev) => (prev ? { ...prev, farmer_id: farmerId } : prev));
       return;
     }
     const sheds = getShedsForFarmer(farmer);
-    const shed = sheds[0];
+    // From a Visit row, the row's own shed wins over the first shed.
+    const shedIndex = shedId
+      ? sheds.findIndex((s: any) => String(s.id) === String(shedId))
+      : -1;
+    const index = shedIndex >= 0 ? shedIndex : 0;
+    const shed = sheds[index];
     const { species, quantity } = speciesAndQuantity(farmer, shed);
     const short =
-      sheds.length >= 2 ? getShedShortName(farmer, shed, 0, sheds.length) : "";
-    setForm({
-      ...form,
-      farmer_id: farmerId,
-      shed_id:
-        sheds.length >= 2 && shed?.id != null ? String(shed.id) : "",
-      owner_name: short
-        ? `${farmer.farmer_name || ""} - ${short}`
-        : farmer.farmer_name || "",
-      mobile: farmer.mobile || "",
-      address: farmerAddress(farmer),
-      species,
-      quantity,
-    });
+      sheds.length >= 2
+        ? getShedShortName(farmer, shed, index, sheds.length)
+        : "";
+    setForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            farmer_id: farmerId,
+            shed_id:
+              sheds.length >= 2 && shed?.id != null ? String(shed.id) : "",
+            owner_name: short
+              ? `${farmer.farmer_name || ""} - ${short}`
+              : farmer.farmer_name || "",
+            mobile: farmer.mobile || "",
+            address: farmerAddress(farmer),
+            species,
+            quantity,
+          }
+        : prev
+    );
   }
 
   function applyShedToForm(shedId: string) {
@@ -1682,8 +1721,8 @@ export default function PrescriptionPage() {
   // Editing controls (Add Medicine, remove ×, suggestions) and input
   // placeholders are excluded — only the prescription itself shares.
   const captureOptions = {
-    quality: 0.95,
-    pixelRatio: 2,
+    quality: 1,
+    pixelRatio: 4,
     width: 794,
     height: 1123,
     backgroundColor: "#ffffff",

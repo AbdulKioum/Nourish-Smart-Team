@@ -1,7 +1,7 @@
 // ================= PART 1 OF 2 =================
 import React, { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { supabase } from "../../lib/supabase";
+import { useLocation, useNavigate } from "react-router-dom";
+import { supabase, rxSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import {
   canEditRecord,
@@ -19,6 +19,7 @@ import {
   Plus,
   UserPlus,
   Trash2,
+  History,
 } from "lucide-react";
 import ExcelJS from "exceljs";
 import { Filesystem, Directory } from "@capacitor/filesystem";
@@ -912,6 +913,23 @@ export default function VetVisitsPage() {
     cachedPageState?.visitsData || []
   );
   const location = useLocation();
+  const navigate = useNavigate();
+  const [rxHistoryFarmer, setRxHistoryFarmer] = useState<any>(null);
+  const [rxHistoryList, setRxHistoryList] = useState<any[]>([]);
+  const [rxHistoryLoading, setRxHistoryLoading] = useState(false);
+  async function openRxHistory(farmer: any) {
+    setRxHistoryFarmer(farmer);
+    setRxHistoryList([]);
+    setRxHistoryLoading(true);
+    const { data } = await rxSupabase
+      .from("prescriptions")
+      .select("id,prescription_date,owner_name,species,quantity,age_avg_wt,doctor_name,ss,td")
+      .eq("farmer_id", farmer.id)
+      .order("prescription_date", { ascending: false })
+      .order("created_at", { ascending: false });
+    setRxHistoryList(data || []);
+    setRxHistoryLoading(false);
+  }
   const companyInitRef = useRef(false);
   const [statusFarmers, setStatusFarmers] = useState<any[]>(
     cachedPageState?.statusFarmers || []
@@ -6066,6 +6084,9 @@ ${currentUserProfile.region}`;
                         History
                       </th>
                       <th className="border border-slate-300 px-2 py-1 text-center">
+                        Prescription
+                      </th>
+                      <th className="border border-slate-300 px-2 py-1 text-center">
                         Action
                       </th>
                     </tr>
@@ -6422,6 +6443,10 @@ ${currentUserProfile.region}`;
                             )}
                           </td>
 
+                          <td className="border border-slate-300 px-2 py-1 text-center whitespace-nowrap">
+                            <button type="button" title="Prescription history" onClick={() => openRxHistory(farmer)} className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-sky-100 hover:bg-sky-200 text-sky-700 mr-1"><History size={13} /></button>
+                            <button type="button" title="New prescription" onClick={() => navigate(`/prescriptions?farmer=${farmer.id}${isBatch && visit?.shed_id ? `&shed=${visit.shed_id}` : ""}`)} className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-pink-100 hover:bg-pink-200 text-pink-700"><Plus size={13} /></button>
+                          </td>
                           {/* 12. ACTION */}
                           <td className="border border-slate-300 px-2 py-1 text-center whitespace-nowrap">
                             <select
@@ -10001,6 +10026,24 @@ ${currentUserProfile.region}`;
               >
                 {copiedWa ? "✓ Copied!" : "Copy Message"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {rxHistoryFarmer && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3" onClick={() => setRxHistoryFarmer(null)}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b">
+              <h3 className="font-bold text-slate-800">Prescriptions — {rxHistoryFarmer.farmer_name}</h3>
+              <button type="button" onClick={() => setRxHistoryFarmer(null)} className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
+            </div>
+            <div className="p-3 space-y-2">
+              {rxHistoryLoading ? <p className="text-sm text-slate-500">Loading…</p> : rxHistoryList.length === 0 ? <p className="text-sm text-slate-500">No prescription yet for this farmer.</p> : rxHistoryList.map((rx: any) => (
+                <button key={rx.id} type="button" onClick={() => navigate(`/prescriptions?rx=${rx.id}`)} className="w-full text-left border border-slate-200 rounded-xl px-3 py-2 hover:bg-pink-50">
+                  <span className="block text-sm font-bold text-slate-800">{rx.prescription_date} • {rx.species || ""} {rx.quantity ? `• ${rx.quantity}` : ""}</span>
+                  <span className="block text-xs text-slate-500">{[rx.ss, rx.td, rx.doctor_name].filter(Boolean).join(" • ")}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

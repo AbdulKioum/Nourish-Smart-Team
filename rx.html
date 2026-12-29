@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prescription</title></head>
+<body style="font-family:sans-serif;background:#f1f5f9;margin:0;padding:12px"><div id="app" style="max-width:760px;margin:auto;background:#fff;padding:24px;box-shadow:0 2px 12px rgba(0,0,0,.15)">Loading...</div>
+<script>
+const KEY="sb_publishable_K32Z2JO266WOq7kKB7jprg_BtLswTog";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const token=new URLSearchParams(location.search).get("share")||"";
+fetch("https://jiqcfywzdhyinwbxdizm.supabase.co/rest/v1/rpc/get_shared_prescription",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:JSON.stringify({p_token:token})})
+.then(r=>r.json()).then(d=>{
+ if(!d||!d.prescription){document.getElementById("app").textContent="Prescription not found.";return;}
+ const p=d.prescription,items=d.items||[];
+ const rows=items.map((it,i)=>`<div style="margin:14px 0"><b>#${i+1}. ${esc(it.medicine_name)}</b> <span style="font-size:10px;color:#666">${it.generic_name?"("+esc(it.generic_name)+")":""}</span><div style="border-bottom:1px dotted #999"></div><div style="margin-top:4px">${esc(it.dose_text)}</div></div>`).join("");
+ document.getElementById("app").innerHTML=`<div style="display:flex;gap:16px"><div style="width:150px;background:#fde8d7;padding:12px;font-size:13px"><p><b>S/S</b><br>${esc(p.ss)}</p><p><b>PM Lesion</b><br>${esc(p.pm_lesion)}</p><p><b>T/D</b><br>${esc(p.td)}</p><p><b>Advice</b><br>${esc(p.advice)}</p></div><div style="flex:1"><p><b>Owner/Farm's Name:</b> ${esc(p.owner_name)} &nbsp; <b>Date:</b> ${esc(p.prescription_date)}</p><p><b>Address:</b> ${esc(p.address)} &nbsp; <b>Mobile:</b> ${esc(p.mobile)}</p><p><b>Species:</b> ${esc(p.species)} &nbsp; <b>Age:</b> ${esc(p.age_avg_wt)} &nbsp; <b>Quantity:</b> ${esc(p.quantity)}</p><h2 style="font-style:italic">Rx</h2>${rows}<div style="text-align:right;margin-top:40px">${p.signature?`<img src="${p.signature}" style="height:36px">`:""}<div><b>${esc(p.doctor_name)}</b></div><div style="font-size:12px;white-space:pre-wrap">${esc(p.doctor_info)}</div></div></div></div><p style="text-align:center;font-size:12px;border-top:1px dotted #999;padding-top:6px">* পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে নিয়ে আসবেন</p>`;
+}).catch(()=>document.getElementById("app").textContent="Prescription not found.");
+</script></body></html>

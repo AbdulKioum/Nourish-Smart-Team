@@ -647,6 +647,8 @@ type RxItem = {
   // Second medicine on same serial: "X / Y" (either may be bought).
   alt_name?: string;
   alt_search?: string;
+  alt_id?: string;
+  focused_alt?: boolean;
   show_alt?: boolean;
   dose_text: string;
   search: string;
@@ -1721,8 +1723,8 @@ export default function PrescriptionPage() {
   // Editing controls (Add Medicine, remove ×, suggestions) and input
   // placeholders are excluded — only the prescription itself shares.
   const captureOptions = {
-    quality: 1,
-    pixelRatio: 4,
+    quality: 0.92,
+    pixelRatio: 3,
     width: 794,
     height: 1123,
     backgroundColor: "#ffffff",
@@ -1999,7 +2001,10 @@ export default function PrescriptionPage() {
             <div className="mt-1 space-y-3 ml-14">
               {padItems.map((it: any, idx: number) => {
                 const q = editable
-                  ? String(it.search || "").trim().toLowerCase()
+                  ? String(it.search || "")
+                      .trim()
+                      .toLowerCase()
+                      .replace(/^(sol|inj|pow|bol|tab|susp|syr|drop|gel|spray)\.\s*/, "")
                   : "";
                 const suggestions =
                   q === ""
@@ -2116,6 +2121,7 @@ export default function PrescriptionPage() {
                               onFocus={() =>
                                 updateItem(it.key, {
                                   showSuggestions: true,
+                                  focused_alt: false,
                                 })
                               }
                               onBlur={() =>
@@ -2187,8 +2193,40 @@ export default function PrescriptionPage() {
                                   updateItem(it.key, {
                                     alt_search: e.target.value,
                                     alt_name: "",
+                                    alt_id: "",
                                   })
                                 }
+                                onFocus={() =>
+                                  updateItem(it.key, { focused_alt: true })
+                                }
+                                onBlur={() =>
+                                  window.setTimeout(
+                                    () =>
+                                      updateItem(it.key, {
+                                        focused_alt: false,
+                                      }),
+                                    200
+                                  )
+                                }
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.key === "Backspace" &&
+                                    !String(it.alt_search || "")
+                                  ) {
+                                    e.preventDefault();
+                                    updateItem(it.key, {
+                                      show_alt: false,
+                                      alt_name: "",
+                                      alt_search: "",
+                                      alt_id: "",
+                                      focused_alt: false,
+                                    });
+                                    const el = document.querySelector(
+                                      `[data-med-input="${it.key}"]`
+                                    ) as HTMLInputElement | null;
+                                    el?.focus();
+                                  }
+                                }}
                                 placeholder="2nd medicine"
                                 className="bg-transparent outline-none px-1 py-0.5 text-[15px] font-bold placeholder:font-normal placeholder:text-slate-400"
                                 style={
@@ -2253,6 +2291,7 @@ export default function PrescriptionPage() {
                                               medicineDisplayName(m),
                                             alt_search:
                                               medicineDisplayName(m),
+                                            alt_id: String(m.id),
                                           });
                                         }}
                                         className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 hover:bg-emerald-50 block"
@@ -2283,11 +2322,15 @@ export default function PrescriptionPage() {
                               ({shortGeneric(it.generic_name)})
                             </span>
                           )}
-                          {it.medicine_id &&
+                          {(it.medicine_id || it.alt_id) &&
                             (() => {
+                              const currentId =
+                                it.focused_alt && it.alt_id
+                                  ? it.alt_id
+                                  : it.medicine_id;
                               const current = medicines.find(
                                 (m: any) =>
-                                  String(m.id) === String(it.medicine_id)
+                                  String(m.id) === String(currentId)
                               );
                               const generic = String(
                                 current?.generic_name || ""
@@ -2299,7 +2342,7 @@ export default function PrescriptionPage() {
                                 .filter(
                                   (m: any) =>
                                     String(m.id) !==
-                                      String(it.medicine_id) &&
+                                      String(currentId) &&
                                     (String(m.generic_name || "")
                                       .trim()
                                       .toLowerCase() === generic ||
@@ -2329,8 +2372,16 @@ export default function PrescriptionPage() {
                                         String(x.id) === e.target.value
                                     );
                                     if (m) {
-                                      selectMedicineForItem(it.key, m);
-                                      focusDose(it.key);
+                                      if (it.focused_alt && it.alt_id) {
+                                        updateItem(it.key, {
+                                          alt_name: medicineDisplayName(m),
+                                          alt_search: medicineDisplayName(m),
+                                          alt_id: String(m.id),
+                                        });
+                                      } else {
+                                        selectMedicineForItem(it.key, m);
+                                        focusDose(it.key);
+                                      }
                                     }
                                   }}
                                   className="pad-no-capture text-[11px] border border-violet-300 bg-violet-50 text-violet-800 rounded px-1 py-0.5 outline-none w-[132px] shrink-0"

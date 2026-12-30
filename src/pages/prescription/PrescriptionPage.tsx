@@ -1225,7 +1225,7 @@ export default function PrescriptionPage() {
   // Running batch of the selected shed (or farmer): auto age from
   // hatch_date, quantity/category from the batch. No running batch:
   // age stays blank.
-  async function applyRunningBatch(farmerId: string, shedId?: string) {
+  async function applyRunningBatch(farmerId: string, shedId?: string, shedCount = 1) {
     try {
       let q = supabase
         .from("vet_visits")
@@ -1234,13 +1234,25 @@ export default function PrescriptionPage() {
         .order("hatch_date", { ascending: false })
         .limit(20);
       const { data } = await q;
+      // Running means exactly Activated/Running (same rule as the
+      // Visit page). Sold/Culled batches must not fill age, and a
+      // selected shed must never fall back to another shed's batch:
+      // no running batch in that shed means age stays blank.
       const rows = (data || []).filter(
-        (r: any) => !/closed|sold|inactive/i.test(String(r.status || ""))
+        (r: any) => r.status === "Activated" || r.status === "Running"
       );
-      const batch =
-        (shedId &&
-          rows.find((r: any) => String(r.shed_id) === String(shedId))) ||
-        rows[0];
+      const batch = shedId
+        ? rows.find(
+            (r: any) =>
+              String(r.shed_id) === String(shedId) ||
+              // A visit without shed_id belongs to the only shed
+              // (same rule as Visit page); never guess on multi-shed.
+              (shedCount === 1 &&
+                (r.shed_id === null ||
+                  r.shed_id === undefined ||
+                  String(r.shed_id) === ""))
+          )
+        : rows[0];
       if (!batch) return;
       const days = batch.hatch_date
         ? Math.max(
@@ -1263,7 +1275,7 @@ export default function PrescriptionPage() {
               ...prev,
               species: cat || prev.species,
               quantity: batch.t_birds ? String(batch.t_birds) : prev.quantity,
-              age_avg_wt: age || prev.age_avg_wt,
+              age_avg_wt: age,
             }
           : prev
       );
@@ -1305,10 +1317,11 @@ export default function PrescriptionPage() {
             address: farmerAddress(farmer),
             species,
             quantity,
+            age_avg_wt: "",
           }
         : prev
     );
-    applyRunningBatch(farmerId, shed?.id != null ? String(shed.id) : undefined);
+    applyRunningBatch(farmerId, shed?.id != null ? String(shed.id) : undefined, sheds.length);
   }
 
   function applyShedToForm(shedId: string) {
@@ -1331,8 +1344,9 @@ export default function PrescriptionPage() {
         : selectedFarmer.farmer_name || "",
       species,
       quantity,
+      age_avg_wt: "",
     });
-    if (selectedFarmer?.id) applyRunningBatch(String(selectedFarmer.id), shedId);
+    if (selectedFarmer?.id) applyRunningBatch(String(selectedFarmer.id), shedId, sheds.length);
   }
 
   async function loadItems(prescriptionId: any): Promise<any[]> {

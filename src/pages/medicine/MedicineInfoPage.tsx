@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "../../lib/supabase";
+import { supabase, rxSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import SearchableSelect from "../../components/common/SearchableSelect";
 import { isManagerOrAdmin } from "../../utils/accessControl";
@@ -262,11 +262,34 @@ export default function MedicineInfoPage() {
     const uId = user?.id || "";
     setCurrentUserId(uId);
 
-    const { data, error } = await supabase
-      .from("medicines")
-      .select("*")
-      .order("trade_name");
-    if (error) {
+    // Server caps one response at 1000 rows and both tables are past
+    // that (medicines 2800+, generics 1200+), so a single select only
+    // ever loaded the first 1000 — search, alternate brands and the
+    // company list silently missed the rest on a fresh device before
+    // the offline cache warmed up. Page through all rows on the raw
+    // Rx client (same pattern as PrescriptionPage fetchAllMedicines);
+    // fall back to the cache-first wrapper when the fetch comes back
+    // empty (offline with a warmed cache).
+    async function fetchAllRows(table: string, orderCol: string) {
+      const all: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await rxSupabase
+          .from(table)
+          .select("*")
+          .order(orderCol)
+          .range(from, from + 999);
+        if (error) return { data: all, error };
+        if (!data?.length) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+      }
+      if (all.length) return { data: all, error: null };
+      const cached = await supabase.from(table).select("*").order(orderCol);
+      return { data: cached.data || [], error: cached.error || null };
+    }
+
+    const { data, error } = await fetchAllRows("medicines", "trade_name");
+    if (error && !data.length) {
       setLoadError(
         error.message ||
           "Failed to load medicines. Please run prescription-migration.sql in Supabase first."
@@ -278,10 +301,7 @@ export default function MedicineInfoPage() {
     const list = data || [];
     setLoadError("");
     setMedicines(list);
-    const { data: genericData } = await supabase
-      .from("generics")
-      .select("*")
-      .order("name");
+    const { data: genericData } = await fetchAllRows("generics", "name");
     const genericList = genericData || [];
     setGenerics(genericList);
     cachedPageState = {

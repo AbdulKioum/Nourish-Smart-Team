@@ -848,6 +848,16 @@ export default function PrescriptionPage() {
     "list"
   );
   const [showFarmerSuggestions, setShowFarmerSuggestions] = useState(false);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [showTemplateSuggestions, setShowTemplateSuggestions] =
+    useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  // Which template of the current T/D is loaded (same T/D can
+  // have several templates, cycled with Change Template).
+  const [templateCycle, setTemplateCycle] = useState<{
+    td: string;
+    index: number;
+  } | null>(null);
   const [form, setForm] = useState<RxForm | null>(null);
   const [items, setItems] = useState<RxItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -912,6 +922,215 @@ export default function PrescriptionPage() {
     const sorted = sortPrescriptions(list);
     setPrescriptions(sorted);
     if (cachedPageState) cachedPageState.prescriptions = sorted;
+  }
+
+  // Prescription templates by disease (T/D): searching T/D in the
+  // pad shows saved templates; selecting one fills the whole
+  // prescription, everything stays editable afterwards.
+  async function loadTemplates() {
+    const { data } = await rxSupabase
+      .from("prescription_templates")
+      .select("*")
+      .order("td")
+      .order("created_at")
+      .order("id");
+    if (data) setTemplates(data);
+  }
+
+  function templatesForTd(td: string) {
+    const key = td.trim().toLowerCase();
+    return templates
+      .filter((t: any) => String(t.td).trim().toLowerCase() === key)
+      .sort(
+        (a: any, b: any) =>
+          String(a.created_at || "").localeCompare(
+            String(b.created_at || "")
+          ) || Number(a.id) - Number(b.id)
+      );
+  }
+
+  function applyTemplate(
+    tpl: any,
+    opts?: { skipConfirm?: boolean; prevTpl?: any; index?: number }
+  ) {
+    if (!form) return;
+    const hasMedicine = items.some(
+      (it) => it.medicine_name.trim() !== ""
+    );
+    if (
+      !opts?.skipConfirm &&
+      hasMedicine &&
+      !window.confirm(
+        `Replace current medicines with the "${tpl.td}" template?`
+      )
+    ) {
+      setShowTemplateSuggestions(false);
+      return;
+    }
+    const tplItems: any[] = Array.isArray(tpl.items) ? tpl.items : [];
+    setItems(
+      tplItems.length > 0
+        ? tplItems.map((it: any) => {
+            const med = medicines.find(
+              (m: any) => String(m.id) === String(it.medicine_id)
+            );
+            const name = String(it.medicine_name || "");
+            return {
+              ...blankItem(),
+              medicine_id:
+                it.medicine_id != null ? String(it.medicine_id) : "",
+              medicine_name: name.split(" / ")[0],
+              alt_name: name.split(" / ")[1] || "",
+              alt_search: name.split(" / ")[1] || "",
+              show_alt: name.includes(" / "),
+              medicine_form: med?.form || "",
+              generic_name: med?.generic_name || "",
+              dose_text: it.dose_text || "",
+              search: name.split(" / ")[0],
+              dose_auto: false,
+              options: med
+                ? doseOptionsFor(med, form.species || tpl.species || "")
+                : [],
+            };
+          })
+        : [blankItem()]
+    );
+    setForm({
+      ...form,
+      td: tpl.td || "",
+      // Template notes fill only empty fields - text the doctor
+      // already wrote is never overwritten.
+      // On template cycling, notes that came from the previous
+      // template are replaced by the next template's; text the
+      // doctor wrote himself is kept.
+      ss:
+        !form.ss.trim() || form.ss === (opts?.prevTpl?.ss || "")
+          ? tpl.ss || ""
+          : form.ss,
+      pm_lesion:
+        !form.pm_lesion.trim() ||
+        form.pm_lesion === (opts?.prevTpl?.pm_lesion || "")
+          ? tpl.pm_lesion || ""
+          : form.pm_lesion,
+      advice:
+        !form.advice.trim() ||
+        form.advice === (opts?.prevTpl?.advice || "")
+          ? tpl.advice || ""
+          : form.advice,
+    });
+    setTemplateCycle({ td: tpl.td, index: opts?.index ?? 0 });
+    setShowTemplateSuggestions(false);
+  }
+
+  function handleChangeTemplate() {
+    if (!form) return;
+    const group = templatesForTd(form.td);
+    if (group.length < 2) return;
+    const current =
+      templateCycle &&
+      templateCycle.td.trim().toLowerCase() ===
+        form.td.trim().toLowerCase()
+        ? templateCycle.index % group.length
+        : 0;
+    const next = (current + 1) % group.length;
+    applyTemplate(group[next], {
+      skipConfirm: true,
+      prevTpl: group[current],
+      index: next,
+    });
+  }
+
+  async function handleSaveTemplate() {
+    if (!form || savingTemplate) return;
+    if (!isFullAccess) {
+      alert("Only Manager / Super Admin can save templates.");
+      return;
+    }
+    const td = form.td.trim();
+    if (!td) {
+      alert("Write the T/D first - the template is saved under that T/D.");
+      return;
+    }
+    const validItems = items.filter(
+      (it) => it.medicine_name.trim() !== ""
+    );
+    if (validItems.length === 0) {
+      alert("Add at least one medicine before saving the template.");
+      return;
+    }
+    // Same T/D can hold several templates - always a new one,
+    // never overwrite.
+    const payload: any = {
+      td,
+      ss: form.ss.trim() || null,
+      pm_lesion: form.pm_lesion.trim() || null,
+      advice: form.advice.trim() || null,
+      species: form.species.trim() || null,
+      items: validItems.map((it) => ({
+        medicine_id: it.medicine_id ? Number(it.medicine_id) : null,
+        medicine_name: (it.alt_name || it.alt_search)?.trim()
+          ? `${it.medicine_name.trim()} / ${(it.alt_name || it.alt_search || "").trim()}`
+          : it.medicine_name.trim(),
+        dose_text: it.dose_text.trim() || null,
+        note: null,
+      })),
+      updated_at: new Date().toISOString(),
+    };
+    setSavingTemplate(true);
+    try {
+      const res = await rxSupabase
+        .from("prescription_templates")
+        .insert([{ ...payload, created_by: currentUserId || null }])
+        .select()
+        .single();
+      if (res.error) throw res.error;
+      setTemplates((prev) =>
+        [...prev.filter((t: any) => String(t.id) !== String(res.data.id)), res.data].sort(
+          (a: any, b: any) => String(a.td).localeCompare(String(b.td))
+        )
+      );
+      const count =
+        templates.filter(
+          (t: any) => String(t.td).toLowerCase() === td.toLowerCase()
+        ).length + 1;
+      alert(
+        count > 1
+          ? `Template saved for "${td}". Now ${count} templates for this T/D - use Change Template to switch.`
+          : `Template saved for "${td}".`
+      );
+    } catch (err: any) {
+      alert(err?.message || "Failed to save template.");
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function handleDeleteTemplateGroup(group: any[]) {
+    if (!isFullAccess || group.length === 0) return;
+    const td = group[0].td;
+    if (
+      !window.confirm(
+        group.length > 1
+          ? `Delete all ${group.length} templates for "${td}"?`
+          : `Delete the "${td}" template?`
+      )
+    )
+      return;
+    const { error } = await rxSupabase
+      .from("prescription_templates")
+      .delete()
+      .in(
+        "id",
+        group.map((t: any) => t.id)
+      );
+    if (error) {
+      alert(error.message || "Failed to delete template.");
+      return;
+    }
+    const ids = new Set(group.map((t: any) => String(t.id)));
+    setTemplates((prev) =>
+      prev.filter((t: any) => !ids.has(String(t.id)))
+    );
   }
 
   async function loadData() {
@@ -1044,6 +1263,7 @@ export default function PrescriptionPage() {
     }
 
     loadBirdStandardWeights();
+    loadTemplates();
     setFarmers(scopedFarmers);
     setMedicines(loadedMedicines);
     setPrescriptions(loadedRx);
@@ -1089,6 +1309,7 @@ export default function PrescriptionPage() {
           // Cached list renders instantly, but medicines (dose_options)
           // must still be refreshed from the server - otherwise a dose
           // updated in the database never appears until a full reload.
+          loadTemplates();
           fetchAllMedicines().then((data) => {
             if (data.length && !cancelled) {
               setMedicines(data);
@@ -2058,18 +2279,118 @@ export default function PrescriptionPage() {
       placeholder: string,
       rows: number
     ) => (
-      <div>
+      <div className="relative">
         <span className="font-bold">{label}</span>
         {editable ? (
+          <>
           <textarea
             value={value}
-            onChange={(e) =>
-              form && setForm({ ...form, [key]: e.target.value })
-            }
+            onChange={(e) => {
+              form && setForm({ ...form, [key]: e.target.value });
+              if (key === "td") {
+                setShowTemplateSuggestions(true);
+                setTemplateCycle(null);
+              }
+            }}
+            onFocus={() => {
+              if (key === "td") setShowTemplateSuggestions(true);
+            }}
+            onBlur={() => {
+              if (key === "td")
+                window.setTimeout(
+                  () => setShowTemplateSuggestions(false),
+                  150
+                );
+            }}
+            onKeyDown={(e) => {
+              if (key === "td" && e.key === "Escape")
+                setShowTemplateSuggestions(false);
+            }}
             rows={rows}
             placeholder={placeholder}
             className="w-full bg-transparent outline-none resize-none border-b border-dotted border-slate-400 focus:border-emerald-600 px-1 py-0.5 placeholder:text-slate-500"
           />
+          {key === "td" &&
+            showTemplateSuggestions &&
+            (() => {
+              const q = value.trim().toLowerCase();
+              const groups = new Map<string, any[]>();
+              templates.forEach((t: any) => {
+                const k = String(t.td).trim().toLowerCase();
+                if (!groups.has(k)) groups.set(k, []);
+                groups.get(k)!.push(t);
+              });
+              const matches = [...groups.values()]
+                .map((g) =>
+                  [...g].sort(
+                    (a: any, b: any) =>
+                      String(a.created_at || "").localeCompare(
+                        String(b.created_at || "")
+                      ) || Number(a.id) - Number(b.id)
+                  )
+                )
+                .filter(
+                  (g) =>
+                    !q || String(g[0].td).toLowerCase().includes(q)
+                )
+                .slice(0, 12);
+              if (matches.length === 0) return null;
+              return (
+                <div className="pad-no-capture absolute z-30 left-0 top-full w-[170px] mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                  {matches.map((g: any[]) => {
+                    const t = g[0];
+                    return (
+                    <div
+                      key={String(t.td).toLowerCase()}
+                      className="flex items-center border-b border-slate-100 last:border-b-0 hover:bg-emerald-50"
+                    >
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          applyTemplate(t, { index: 0 });
+                        }}
+                        className="flex-1 text-left px-2.5 py-1.5 min-w-0"
+                      >
+                        <span className="block text-xs font-bold text-emerald-700 truncate">
+                          {t.td}
+                          {g.length > 1
+                            ? ` (${g.length} templates)`
+                            : ""}
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          {[
+                            t.species,
+                            `${Array.isArray(t.items) ? t.items.length : 0} medicine(s)`,
+                          ]
+                            .filter(Boolean)
+                            .join(" \u2022 ")}
+                        </span>
+                      </button>
+                      {isFullAccess && (
+                        <button
+                          type="button"
+                          title={
+                            g.length > 1
+                              ? `Delete all ${g.length} templates`
+                              : "Delete template"
+                          }
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleDeleteTemplateGroup(g);
+                          }}
+                          className="px-2 text-red-500 hover:text-red-700 text-sm leading-none shrink-0"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </>
         ) : (
           <div className="whitespace-pre-wrap px-1 py-0.5 min-h-[1.4em]">
             {value || ""}
@@ -3283,6 +3604,34 @@ export default function PrescriptionPage() {
                 >
                   <FaPrint size={11} /> Print
                 </button>
+                {(() => {
+                  const group = templatesForTd(form.td);
+                  if (group.length < 2) return null;
+                  const current =
+                    templateCycle &&
+                    templateCycle.td.trim().toLowerCase() ===
+                      form.td.trim().toLowerCase()
+                      ? (templateCycle.index % group.length) + 1
+                      : 1;
+                  return (
+                    <button
+                      onClick={handleChangeTemplate}
+                      title="Load the next template for this T/D"
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                    >
+                      Change Template ({current}/{group.length})
+                    </button>
+                  );
+                })()}
+                {isFullAccess && (
+                  <button
+                    onClick={handleSaveTemplate}
+                    disabled={savingTemplate}
+                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  >
+                    {savingTemplate ? "Saving..." : "Save Template"}
+                  </button>
+                )}
                 <button
                   id="rx-save-btn"
                   onClick={handleSave}

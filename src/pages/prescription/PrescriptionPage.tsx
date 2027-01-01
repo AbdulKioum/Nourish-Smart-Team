@@ -17,6 +17,7 @@ import {
   FaImage,
   FaShareAlt,
   FaTrash,
+  FaCapsules,
 } from "react-icons/fa";
 
 const NOURISH_LOGO =
@@ -37,6 +38,32 @@ const FARMER_FIRST_LOGO =
 // super admin everything. Language rule: everything is English
 // except the dose line under each medicine, the Advice text and the
 // pad footer note, which are Bangla for the farmer.
+
+// Small product thumbnail in the medicine search dropdown; the
+// stored image is already resized small, object-cover centre-crops
+// it in the square icon. No image = nothing, row height unchanged.
+function MedicineThumb({ m }: { m: any }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [m?.image_url]);
+  if (!m?.image_url || broken)
+    return (
+      <span className="shrink-0 w-9 h-9 rounded-md bg-emerald-100 flex items-center justify-center">
+        <FaCapsules className="text-emerald-600" size={16} />
+      </span>
+    );
+  return (
+    <img
+      src={m.image_url}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className="shrink-0 w-9 h-9 rounded-md border border-slate-200 bg-white object-cover"
+    />
+  );
+}
 
 function parseList(val: any): string[] {
   if (!val) return [];
@@ -954,6 +981,20 @@ export default function PrescriptionPage() {
     opts?: { skipConfirm?: boolean; prevTpl?: any; index?: number }
   ) {
     if (!form) return;
+    // Selecting a different disease's template from the dropdown must
+    // replace notes that came from the previously loaded template,
+    // not mix them with the new template's medicines. The Change
+    // Template path passes prevTpl explicitly; derive it here for
+    // the dropdown path from the currently loaded template.
+    if (!opts?.prevTpl && templateCycle) {
+      const prevGroup = templatesForTd(templateCycle.td);
+      if (prevGroup.length > 0) {
+        opts = {
+          ...opts,
+          prevTpl: prevGroup[templateCycle.index % prevGroup.length],
+        };
+      }
+    }
     const hasMedicine = items.some(
       (it) => it.medicine_name.trim() !== ""
     );
@@ -1033,6 +1074,30 @@ export default function PrescriptionPage() {
         ? templateCycle.index % group.length
         : 0;
     const next = (current + 1) % group.length;
+    // If the doctor edited the loaded template's medicines, cycling
+    // would silently discard those edits - ask first.
+    const curItems: any[] = Array.isArray(group[current].items)
+      ? group[current].items
+      : [];
+    const edited =
+      items.filter((it) => it.medicine_name.trim() !== "").length !==
+        curItems.length ||
+      items.some((it, i) => {
+        const t = curItems[i];
+        if (!t) return it.medicine_name.trim() !== "";
+        const tName = String(t.medicine_name || "").split(" / ")[0];
+        return (
+          it.medicine_name.trim() !== tName ||
+          (it.dose_text || "").trim() !== String(t.dose_text || "").trim()
+        );
+      });
+    if (
+      edited &&
+      !window.confirm(
+        "You edited this template's medicines. Load the next template and discard those edits?"
+      )
+    )
+      return;
     applyTemplate(group[next], {
       skipConfirm: true,
       prevTpl: group[current],
@@ -1105,32 +1170,28 @@ export default function PrescriptionPage() {
     }
   }
 
-  async function handleDeleteTemplateGroup(group: any[]) {
-    if (!isFullAccess || group.length === 0) return;
-    const td = group[0].td;
+  async function handleDeleteTemplate(tpl: any, index: number, total: number) {
+    if (!isFullAccess) return;
     if (
       !window.confirm(
-        group.length > 1
-          ? `Delete all ${group.length} templates for "${td}"?`
-          : `Delete the "${td}" template?`
+        total > 1
+          ? `Delete template ${index + 1} of ${total} for "${tpl.td}"? The other template(s) will stay.`
+          : `Delete the "${tpl.td}" template?`
       )
     )
       return;
     const { error } = await rxSupabase
       .from("prescription_templates")
       .delete()
-      .in(
-        "id",
-        group.map((t: any) => t.id)
-      );
+      .eq("id", tpl.id);
     if (error) {
       alert(error.message || "Failed to delete template.");
       return;
     }
-    const ids = new Set(group.map((t: any) => String(t.id)));
     setTemplates((prev) =>
-      prev.filter((t: any) => !ids.has(String(t.id)))
+      prev.filter((t: any) => String(t.id) !== String(tpl.id))
     );
+    setTemplateCycle(null);
   }
 
   async function loadData() {
@@ -1400,6 +1461,8 @@ export default function PrescriptionPage() {
 
   function startNewPrescription(prefillMedicine: any) {
     if (!canCreate) return;
+    setTemplateCycle(null);
+    setShowTemplateSuggestions(false);
     setForm({
       id: null,
       farmer_id: "",
@@ -1669,6 +1732,8 @@ export default function PrescriptionPage() {
       alert("You can only edit your own prescriptions.");
       return;
     }
+    setTemplateCycle(null);
+    setShowTemplateSuggestions(false);
     const farmer = farmerById[String(rx.farmer_id)] || null;
     const sheds = farmer ? getShedsForFarmer(farmer) : [];
     const shedIndex =
@@ -1777,6 +1842,7 @@ export default function PrescriptionPage() {
               options: auto.options,
               optionIdx: auto.optionIdx,
               freq: auto.freq,
+              days: auto.days,
               dose_auto: true,
             }
           : it
@@ -2333,30 +2399,40 @@ export default function PrescriptionPage() {
                   (g) =>
                     !q || String(g[0].td).toLowerCase().includes(q)
                 )
-                .slice(0, 12);
+                .flatMap((g) =>
+                  g.map((t: any, i: number) => ({
+                    t,
+                    index: i,
+                    total: g.length,
+                  }))
+                )
+                ; // all templates; dropdown scrolls (max-h-64)
               if (matches.length === 0) return null;
               return (
-                <div className="pad-no-capture absolute z-30 left-0 top-full w-[170px] mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                  {matches.map((g: any[]) => {
-                    const t = g[0];
+                <div className="pad-no-capture absolute z-30 left-0 top-full w-[220px] mt-1 bg-white border border-slate-300 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                  {matches.map(({ t, index, total }: any) => {
                     return (
                     <div
-                      key={String(t.td).toLowerCase()}
+                      key={String(t.id)}
                       className="flex items-center border-b border-slate-100 last:border-b-0 hover:bg-emerald-50"
                     >
                       <button
                         type="button"
                         onMouseDown={(e) => {
                           e.preventDefault();
-                          applyTemplate(t, { index: 0 });
+                          applyTemplate(t, { index });
                         }}
                         className="flex-1 text-left px-2.5 py-1.5 min-w-0"
                       >
-                        <span className="block text-xs font-bold text-emerald-700 truncate">
+                        <span className="block text-xs font-bold text-emerald-700 break-words leading-snug">
                           {t.td}
-                          {g.length > 1
-                            ? ` (${g.length} templates)`
-                            : ""}
+                          {total > 1 ? (
+                            <span className="block text-[11px] font-bold text-emerald-600">
+                              (Template {index + 1}/{total})
+                            </span>
+                          ) : (
+                            ""
+                          )}
                         </span>
                         <span className="block text-[11px] text-slate-500">
                           {[
@@ -2371,13 +2447,13 @@ export default function PrescriptionPage() {
                         <button
                           type="button"
                           title={
-                            g.length > 1
-                              ? `Delete all ${g.length} templates`
+                            total > 1
+                              ? `Delete template ${index + 1} only`
                               : "Delete template"
                           }
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            handleDeleteTemplateGroup(g);
+                            handleDeleteTemplate(t, index, total);
                           }}
                           className="px-2 text-red-500 hover:text-red-700 text-sm leading-none shrink-0"
                         >
@@ -2457,7 +2533,7 @@ export default function PrescriptionPage() {
           {/* Body: peach LEFT sidebar with S/S, T/D, Advice like the
               sample; fields + Rx + doctor on the right */}
           <div className="flex flex-1 min-h-0">
-            <aside className="w-[178px] shrink-0 bg-[#f7e3d3] px-3.5 pt-[150px] pb-4 flex flex-col gap-[40px] text-[14px] overflow-hidden">
+            <aside className="w-[178px] shrink-0 bg-[#f7e3d3] px-3.5 pt-[150px] pb-4 flex flex-col gap-[40px] text-[14px]">
               {noteField("S/S:", data.ss || "", "ss", "Signs/Symptoms", 4)}
               {noteField(
                 "PM Lesion:",
@@ -2661,12 +2737,14 @@ export default function PrescriptionPage() {
                                         selectMedicineForItem(it.key, m);
                                         focusDose(it.key);
                                       }}
-                                      className={`w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 ${
+                                      className={`w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 flex items-center gap-2 ${
                                         si === it.highlightIdx
                                           ? "bg-emerald-100"
                                           : "hover:bg-emerald-50"
                                       }`}
                                     >
+                                      <MedicineThumb m={m} />
+                                      <span className="min-w-0">
                                       <span className="block text-xs font-bold text-emerald-700">
                                         {m.trade_name}
                                         {m.form ? (
@@ -2680,6 +2758,7 @@ export default function PrescriptionPage() {
                                         {[m.generic_name, m.company]
                                           .filter(Boolean)
                                           .join(" • ")}
+                                      </span>
                                       </span>
                                     </button>
                                   ))}
@@ -2789,8 +2868,10 @@ export default function PrescriptionPage() {
                                             alt_id: String(m.id),
                                           });
                                         }}
-                                        className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 hover:bg-emerald-50 block"
+                                        className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 last:border-b-0 hover:bg-emerald-50 flex items-center gap-2"
                                       >
+                                        <MedicineThumb m={m} />
+                                        <span className="min-w-0">
                                         <span className="block text-xs font-bold text-emerald-700">
                                           {m.trade_name}
                                           {m.form ? (
@@ -2804,6 +2885,7 @@ export default function PrescriptionPage() {
                                           {[m.generic_name, m.company]
                                             .filter(Boolean)
                                             .join(" • ")}
+                                        </span>
                                         </span>
                                       </button>
                                     ))}
@@ -3607,12 +3689,17 @@ export default function PrescriptionPage() {
                 {(() => {
                   const group = templatesForTd(form.td);
                   if (group.length < 2) return null;
-                  const current =
-                    templateCycle &&
-                    templateCycle.td.trim().toLowerCase() ===
+                  // Only after a template is loaded - otherwise the
+                  // first click would skip template 1 and replace
+                  // manually written medicines without asking.
+                  if (
+                    !templateCycle ||
+                    templateCycle.td.trim().toLowerCase() !==
                       form.td.trim().toLowerCase()
-                      ? (templateCycle.index % group.length) + 1
-                      : 1;
+                  )
+                    return null;
+                  const current =
+                    (templateCycle.index % group.length) + 1;
                   return (
                     <button
                       onClick={handleChangeTemplate}

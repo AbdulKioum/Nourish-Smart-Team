@@ -59,6 +59,7 @@ type MedicineForm = {
   overdose_effects: string;
   withdrawal_period: string;
   storage_conditions: string;
+  image_url: string;
 };
 
 const EMPTY_FORM: MedicineForm = {
@@ -89,7 +90,40 @@ const EMPTY_FORM: MedicineForm = {
   overdose_effects: "",
   withdrawal_period: "",
   storage_conditions: "",
+  image_url: "",
 };
+
+// Small product thumbnail for search/list rows. The stored image is
+// already resized small (max 480px); object-cover centre-crops it in
+// the square icon so the product name area stays visible. No image
+// (or a broken URL) falls back to the capsule icon.
+function MedicineThumb({ m, size = 40 }: { m: any; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [m?.image_url]);
+  if (m?.image_url && !broken) {
+    return (
+      <img
+        src={m.image_url}
+        alt={m.trade_name || ""}
+        loading="lazy"
+        decoding="async"
+        onError={() => setBroken(true)}
+        className="shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return (
+    <span
+      className="shrink-0 rounded-lg bg-emerald-100 flex items-center justify-center"
+      style={{ width: size, height: size }}
+    >
+      <FaCapsules className="text-emerald-600" size={Math.round(size * 0.45)} />
+    </span>
+  );
+}
 
 function medicineMatches(m: any, q: string): boolean {
   const needle = q.trim().toLowerCase();
@@ -272,23 +306,54 @@ export default function MedicineInfoPage() {
     // empty (offline with a warmed cache).
     async function fetchAllRows(table: string, orderCol: string) {
       const all: any[] = [];
+      let fetchError: any = null;
       for (let from = 0; ; from += 1000) {
         const { data, error } = await rxSupabase
           .from(table)
           .select("*")
           .order(orderCol)
+          .order("id")
           .range(from, from + 999);
-        if (error) return { data: all, error };
+        if (error) {
+          fetchError = error;
+          break;
+        }
         if (!data?.length) break;
         all.push(...data);
         if (data.length < 1000) break;
       }
-      if (all.length) return { data: all, error: null };
-      const cached = await supabase.from(table).select("*").order(orderCol);
-      return { data: cached.data || [], error: cached.error || null };
+      if (all.length && !fetchError) return { data: all, error: null };
+      // A page failed (offline, or mid-pagination): fall back to the
+      // cache-first wrapper, paginated the same way so the 1000-row
+      // cap cannot silently drop the tail (e.g. Zuril). A partial
+      // Rx result is only used if the fallback has nothing, and it
+      // is returned WITH its error so it is never cached as complete.
+      const cachedAll: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from(table)
+          .select("*")
+          .order(orderCol)
+          .order("id")
+          .range(from, from + 999);
+        if (error || !data?.length) break;
+        cachedAll.push(...data);
+        if (data.length < 1000) break;
+      }
+      if (cachedAll.length >= all.length && cachedAll.length)
+        return { data: cachedAll, error: null };
+      if (all.length) return { data: all, error: fetchError };
+      return { data: cachedAll, error: fetchError };
     }
 
     const { data, error } = await fetchAllRows("medicines", "trade_name");
+    if (error && data.length) {
+      // Partial list: show what loaded, but do not cache it as
+      // complete - leaving and returning to the page retries.
+      setMedicines(data);
+      setLoadError("");
+      return;
+    }
     if (error && !data.length) {
       setLoadError(
         error.message ||
@@ -330,6 +395,10 @@ export default function MedicineInfoPage() {
           cachedPageState.userId === user.id
         ) {
           setLoading(false);
+          // Show the cache instantly, then refresh in the
+          // background so newly added medicine images/data appear
+          // without a full page reload.
+          loadData().catch(() => {});
           return;
         }
         cachedPageState = null;
@@ -402,6 +471,7 @@ export default function MedicineInfoPage() {
       overdose_effects: m.overdose_effects || "",
       withdrawal_period: m.withdrawal_period || "",
       storage_conditions: m.storage_conditions || "",
+      image_url: m.image_url || "",
     });
     setShowForm(true);
   }
@@ -457,6 +527,7 @@ export default function MedicineInfoPage() {
       overdose_effects: form.overdose_effects.trim() || null,
       withdrawal_period: form.withdrawal_period.trim() || null,
       storage_conditions: form.storage_conditions.trim() || null,
+      image_url: form.image_url.trim() || null,
       updated_at: new Date().toISOString(),
     };
     setSaving(true);
@@ -635,8 +706,10 @@ export default function MedicineInfoPage() {
                   key={m.id}
                   type="button"
                   onClick={() => openDetail(m)}
-                  className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0"
+                  className="w-full text-left px-2.5 py-1.5 hover:bg-emerald-50 border-b border-slate-100 last:border-b-0 flex items-center gap-2"
                 >
+                  <MedicineThumb m={m} size={36} />
+                  <span className="min-w-0">
                   <span className="block text-xs font-bold text-emerald-700">
                     {m.trade_name}
                     {m.form ? (
@@ -650,6 +723,7 @@ export default function MedicineInfoPage() {
                     {[m.generic_name, m.company]
                       .filter(Boolean)
                       .join(" • ")}
+                  </span>
                   </span>
                 </button>
               ))}
@@ -712,9 +786,7 @@ export default function MedicineInfoPage() {
                 className="border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer bg-white shadow-sm hover:shadow-md hover:border-emerald-300 hover:-translate-y-px transition"
               >
                 <div className="flex items-start gap-2">
-                  <span className="shrink-0 w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
-                    <FaCapsules className="text-emerald-600" size={15} />
-                  </span>
+                  <MedicineThumb m={m} size={40} />
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-bold text-emerald-800">
                       {m.trade_name}
@@ -812,6 +884,21 @@ export default function MedicineInfoPage() {
               </button>
             </div>
             <div className="p-4 space-y-3">
+              {detail.image_url && (
+                <div key={String(detail.id)} className="flex justify-center">
+                  <img
+                    src={detail.image_url}
+                    alt={detail.trade_name || ""}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      (e.currentTarget.parentElement as HTMLElement).style.display =
+                        "none";
+                    }}
+                    className="max-h-[220px] w-auto max-w-full rounded-xl border border-slate-200 bg-white object-contain"
+                  />
+                </div>
+              )}
               {/* Summary card */}
               <div className="border border-emerald-100 bg-emerald-50/60 rounded-xl px-3.5 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                 <div>
@@ -934,8 +1021,10 @@ export default function MedicineInfoPage() {
                         key={m.id}
                         type="button"
                         onClick={() => openDetail(m)}
-                        className="w-full text-left px-2.5 py-1.5 border-t border-slate-200 hover:bg-emerald-50"
+                        className="w-full text-left px-2.5 py-1.5 border-t border-slate-200 hover:bg-emerald-50 flex items-center gap-2"
                       >
+                        <MedicineThumb m={m} size={36} />
+                        <span className="min-w-0">
                         <span className="block text-xs font-bold text-emerald-700">
                           {m.trade_name}
                           {m.form ? ` (${m.form})` : ""}
@@ -943,6 +1032,7 @@ export default function MedicineInfoPage() {
                         <span className="block text-[11px] text-slate-500">
                           {m.company}
                           {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
+                        </span>
                         </span>
                       </button>
                     ))
@@ -1068,8 +1158,10 @@ export default function MedicineInfoPage() {
                         setGenericName(null);
                         openDetail(m);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 hover:bg-emerald-50"
+                      className="w-full text-left px-2.5 py-1.5 border-b border-slate-100 hover:bg-emerald-50 flex items-center gap-2"
                     >
+                      <MedicineThumb m={m} size={36} />
+                      <span className="min-w-0">
                       <span className="block text-xs font-bold text-emerald-700">
                         {m.trade_name}
                         {m.form ? ` (${m.form})` : ""}
@@ -1078,6 +1170,7 @@ export default function MedicineInfoPage() {
                         {m.company}
                         {m.pack_sizes ? ` • ${m.pack_sizes}` : ""}
                         {m.price ? ` • ${m.price}` : ""}
+                      </span>
                       </span>
                     </button>
                   ))
@@ -1178,6 +1271,27 @@ export default function MedicineInfoPage() {
                     className={inputClass}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>Product Image URL</label>
+                <input
+                  type="text"
+                  value={form.image_url}
+                  onChange={(e) =>
+                    setForm({ ...form, image_url: e.target.value })
+                  }
+                  placeholder="https://... (small product image)"
+                  className={inputClass}
+                />
+                {form.image_url.trim() && (
+                  <img
+                    src={form.image_url.trim()}
+                    alt=""
+                    loading="lazy"
+                    className="mt-1.5 max-h-[120px] w-auto rounded-lg border border-slate-200 object-contain"
+                  />
+                )}
               </div>
 
               <div>
